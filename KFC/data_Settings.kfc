@@ -1,0 +1,57 @@
+<mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
+  <diagram id="d40131" name="SettingsStore.update(block: (AppSettings) -&gt; AppSettings)">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="s" value="update(block)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="40" width="170" height="50" as="geometry" /></mxCell>
+        <mxCell id="p1" value="next = block(_state.value)" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="160" width="260" height="60" as="geometry" /></mxCell>
+        <mxCell id="p2" value="write(next): prefs.edit()&amp;lt;br&amp;gt;  .putBoolean/putInt/putFloat/putString ×20&amp;lt;br&amp;gt;  .apply()" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="290" width="340" height="90" as="geometry" /></mxCell>
+        <mxCell id="p3" value="_state.value = next" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="430" width="260" height="60" as="geometry" /></mxCell>
+        <mxCell id="e" value="Return — StateFlow emits" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="540" width="230" height="50" as="geometry" /></mxCell>
+        <mxCell id="n1" value="apply() is asynchronous on disk but the&amp;lt;br&amp;gt;in-memory StateFlow emits immediately,&amp;lt;br&amp;gt;so Compose and the injected page never&amp;lt;br&amp;gt;disagree about a setting.&amp;lt;br&amp;gt;&amp;lt;br&amp;gt;Every writer goes through here; nothing&amp;lt;br&amp;gt;else touches the Preferences object." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="560" y="160" width="340" height="150" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="s" target="p1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p2" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p3" target="e"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="data/Settings.kt — the only writer; Compose and the page both read the StateFlow" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="d62622" name="SettingsStore.read(): AppSettings">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="800" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="s" value="read()" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="40" width="170" height="50" as="geometry" /></mxCell>
+        <mxCell id="p1" value="prefs.getBoolean/getInt/getFloat/getString&amp;lt;br&amp;gt;for every key, with the default inline" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="160" width="340" height="80" as="geometry" /></mxCell>
+        <mxCell id="p2" value="sponsorCategories = getString(&quot;sponsor_categories&quot;,&quot;&quot;)&amp;lt;br&amp;gt;    .split(&#x27;,&#x27;).filter { it.isNotBlank() }.toSet()&amp;lt;br&amp;gt;    .ifEmpty { DEFAULT_CATEGORIES }" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="300" width="380" height="90" as="geometry" /></mxCell>
+        <mxCell id="p3" value="AppSettings(…)" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="450" width="260" height="60" as="geometry" /></mxCell>
+        <mxCell id="e" value="Return settings" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="560" width="200" height="50" as="geometry" /></mxCell>
+        <mxCell id="n1" value="Defaults live on AppSettings itself, so a&amp;lt;br&amp;gt;fresh install, a cleared store and a&amp;lt;br&amp;gt;restored backup all produce the same&amp;lt;br&amp;gt;object instead of three dialects." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="560" y="160" width="330" height="120" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="s" target="p1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p2" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p3" target="e"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="data/Settings.kt — called once at construction; every later value comes from the StateFlow" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="d87718" name="AppSettings — the 20 persisted fields">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="r" value="AppSettings" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="540" y="30" width="260" height="60" as="geometry" /></mxCell>
+        <mxCell id="g1" value="Playback&amp;lt;br&amp;gt;audioOnly · backgroundPlayback&amp;lt;br&amp;gt;audioOnlyInBackground · playbackSpeed&amp;lt;br&amp;gt;videoQuality · captionsEnabled&amp;lt;br&amp;gt;captionLanguage · captionTranslateTo" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="40" y="180" width="380" height="150" as="geometry" /></mxCell>
+        <mxCell id="g2" value="Content + privacy&amp;lt;br&amp;gt;sponsorBlockEnabled · sponsorCategories&amp;lt;br&amp;gt;showDislikes · adBlockEnabled · adAutoSkip&amp;lt;br&amp;gt;hideShorts · showMature" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="500" y="180" width="380" height="150" as="geometry" /></mxCell>
+        <mxCell id="g3" value="Shell&amp;lt;br&amp;gt;premiumChrome · holdToSpeed&amp;lt;br&amp;gt;keepScreenOn · startPage · downloadLimitMb" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="960" y="180" width="380" height="120" as="geometry" /></mxCell>
+        <mxCell id="n1" value="Host-side fields (background playback,&amp;lt;br&amp;gt;chrome, hold-to-speed, keep-screen-on,&amp;lt;br&amp;gt;start page, download budget) are read&amp;lt;br&amp;gt;directly by Kotlin.&amp;lt;br&amp;gt;&amp;lt;br&amp;gt;Page-side fields are serialised and&amp;lt;br&amp;gt;pushed over the bridge as __wz.settings,&amp;lt;br&amp;gt;once at document start and again on&amp;lt;br&amp;gt;every change." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="40" y="450" width="380" height="190" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=open;dashed=1;endFill=1;" edge="1" parent="1" source="r" target="g1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=open;dashed=1;endFill=1;" edge="1" parent="1" source="r" target="g2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=open;dashed=1;endFill=1;" edge="1" parent="1" source="r" target="g3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="data/Settings.kt — SharedPreferences file &#x27;wetubezero&#x27;" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

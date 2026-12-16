@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <application
+        android:name=".ZeroApp"
+        android:allowBackup="false"
+        android:hardwareAccelerated="true"
+        android:icon="@mipmap/ic_launcher"
+        android:label="@string/app_name"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.WetubeZero">
+
+        <activity
+            android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden|uiMode|density"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:resizeableActivity="true"
+            android:supportsPictureInPicture="true"
+            android:theme="@style/Theme.WetubeZero">
+
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+
+            <!-- Tapping a YouTube link anywhere on the device lands in the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:host="youtube.com"
+                    android:pathPrefix="/watch"
+                    android:scheme="https" />
+                <!-- The form every shared link actually takes. -->
+                <data
+                    android:host="www.youtube.com"
+                    android:pathPrefix="/watch"
+                    android:scheme="https" />
+                <data
+                    android:host="m.youtube.com"
+                    android:pathPrefix="/watch"
+                    android:scheme="https" />
+                <!-- A shared Short is a video too: it opens on the vertical
+                     player rather than being lost to the browser. -->
+                <data
+                    android:host="youtube.com"
+                    android:pathPrefix="/shorts"
+                    android:scheme="https" />
+                <data
+                    android:host="www.youtube.com"
+                    android:pathPrefix="/shorts"
+                    android:scheme="https" />
+                <data
+                    android:host="m.youtube.com"
+                    android:pathPrefix="/shorts"
+                    android:scheme="https" />
+                <data android:host="youtu.be" android:scheme="https" />
+            </intent-filter>
+
+            <!-- Share a link here from a browser or any other app. This is the
+                 route that always works: a link tapped inside another app is
+                 resolved by the system, where the default browser usually wins. -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Keeps the process (and therefore the WebView's audio) alive while the
+             app is backgrounded, and carries the media notification. -->
+        <service
+            android:name=".play.PlaybackService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
+    </application>
+
+</manifest>

@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">wetubeZero</string>
+    <string name="playback_channel">Playback</string>
+    <string name="playback_channel_desc">Keeps audio playing in the background</string>
+</resources>

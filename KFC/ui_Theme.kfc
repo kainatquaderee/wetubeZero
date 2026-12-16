@@ -1,0 +1,19 @@
+<mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
+  <diagram id="d27791" name="zeroTheme — tokens">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="950" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="s" value="ZeroTheme" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="40" width="200" height="50" as="geometry" /></mxCell>
+        <mxCell id="g1" value="Colour&amp;lt;br&amp;gt;canvas       #0B0B0F&amp;lt;br&amp;gt;elevated      #15151B&amp;lt;br&amp;gt;accent        #FF2B4E&amp;lt;br&amp;gt;on-accent     #FFFFFF&amp;lt;br&amp;gt;text          #F2F2F5&amp;lt;br&amp;gt;text-muted    #9A9AA5&amp;lt;br&amp;gt;outline       #26262F" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="40" y="160" width="380" height="190" as="geometry" /></mxCell>
+        <mxCell id="g2" value="Shape + type&amp;lt;br&amp;gt;cards 16dp · sheets 28dp top&amp;lt;br&amp;gt;chips 999dp · player 20dp&amp;lt;br&amp;gt;Display 28/24 · Title 18/16&amp;lt;br&amp;gt;Body 15/20 · Label 13/14 · Chip 12" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="460" y="160" width="380" height="190" as="geometry" /></mxCell>
+        <mxCell id="g3" value="Motion + feedback&amp;lt;br&amp;gt;AnimatedContent tab transitions&amp;lt;br&amp;gt;thumbnail → player shared-ish fade&amp;lt;br&amp;gt;scrubber + chip haptics&amp;lt;br&amp;gt;ripple on every touch target" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="880" y="160" width="380" height="190" as="geometry" /></mxCell>
+        <mxCell id="n1" value="Edge-to-edge everywhere: the app draws&amp;lt;br&amp;gt;behind the status and navigation bars and&amp;lt;br&amp;gt;pads with insets, which is most of the&amp;lt;br&amp;gt;difference between &#x27;an app&#x27; and &#x27;a browser&amp;lt;br&amp;gt;in a window&#x27;." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="40" y="430" width="380" height="140" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=open;dashed=1;endFill=1;" edge="1" parent="1" source="s" target="g1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=open;dashed=1;endFill=1;" edge="1" parent="1" source="s" target="g2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=open;dashed=1;endFill=1;" edge="1" parent="1" source="s" target="g3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="ui/theme/Theme.kt — dark-first, one accent, generous radii" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
