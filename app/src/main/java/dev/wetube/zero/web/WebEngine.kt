@@ -115,6 +115,38 @@ data class ChannelInfo(
     val subscribed: Boolean = false,
 )
 
+/**
+ * The signed-in account, as the You page's own header holds it.
+ *
+ * The account belongs to Google, so nothing here is stored: this is what
+ * `/feed/you` was rendering at the moment it last spoke, and it is replaced the
+ * next time it speaks. Switching accounts is a real navigation on Google's own
+ * chooser — see the accounts overlay in the UI — so there is no second copy of
+ * an identity to keep in step.
+ */
+data class AccountInfo(
+    val name: String = "",
+    val handle: String = "",
+    val avatar: String = "",
+)
+
+/**
+ * One account already signed in, as Google's own chooser row describes it.
+ *
+ * [x], [y] and [cssWidth] are the row's own centre in the page's CSS pixels —
+ * everything the host needs to place a *real* touch on that row, which is the
+ * only thing Google accepts as "switch to this account": the switch is its own
+ * POST with its own token, not something the host can forge.
+ */
+data class AccountRow(
+    val name: String = "",
+    val email: String = "",
+    val avatar: String = "",
+    val x: Float = 0f,
+    val y: Float = 0f,
+    val cssWidth: Float = 0f,
+)
+
 /** The one short on screen, from the page's own reel overlay. */
 data class ShortInfo(
     val videoId: String = "",
@@ -158,6 +190,19 @@ sealed interface PageEvent {
      * channel the user had opened.
      */
     data class Kind(val kind: String) : PageEvent
+    /**
+     * The document is Google's, not YouTube's — a sign-in page or the account
+     * chooser, both loaded in this same WebView on purpose.
+     *
+     * The host needs the distinction to tell a chooser that bounced straight
+     * back to YouTube (there was nothing left to choose) from a real return
+     * after a sign-in.
+     */
+    data object Google : PageEvent
+    /** The signed-in account, from the You page's own header. */
+    data class Account(val info: AccountInfo) : PageEvent
+    /** The accounts Google's own chooser lists, with the point to touch each. */
+    data class Accounts(val rows: List<AccountRow>) : PageEvent
     /** The page's own comment sheet was dismissed — the host gets its watch screen back. */
     data object CommentsClosed : PageEvent
     /** The mini box was tapped — the host gives the video its screen back. */
@@ -817,12 +862,35 @@ class WebEngine(
         val w = view.width.toFloat()
         val h = view.height.toFloat()
         if (w <= 0f || h <= 0f) return
+        dispatchTap(w / 2f, h / 2f)
+    }
+
+    /**
+     * The same real touch, at a point the page named directly.
+     *
+     * [tap] asks the page for a *named* control; the rows of Google's account
+     * chooser have no name to ask for, only a rectangle, so the page reports the
+     * centre of each and the touch is placed there. The scale is the CSS-to-view
+     * ratio, exactly as in [tapCss].
+     */
+    fun tapAt(cssX: Float, cssY: Float, cssWidth: Float): Boolean {
+        if (cssWidth <= 0f || cssX < 0f || cssY < 0f) return false
+        if (view.width <= 0 || view.height <= 0) return false
+        val scale = view.width / cssWidth
+        val x = cssX * scale
+        val y = cssY * scale
+        if (x > view.width || y > view.height) return false
+        dispatchTap(x, y)
+        return true
+    }
+
+    private fun dispatchTap(x: Float, y: Float) {
         val down = SystemClock.uptimeMillis()
         for ((action, at) in listOf(
             MotionEvent.ACTION_DOWN to down,
             MotionEvent.ACTION_UP to down + 50L,
         )) {
-            val event = MotionEvent.obtain(down, at, action, w / 2f, h / 2f, 0)
+            val event = MotionEvent.obtain(down, at, action, x, y, 0)
             view.dispatchTouchEvent(event)
             event.recycle()
         }
@@ -857,18 +925,7 @@ class WebEngine(
         val x = parts.getOrNull(0)?.toFloatOrNull() ?: return false
         val y = parts.getOrNull(1)?.toFloatOrNull() ?: return false
         val cssWidth = parts.getOrNull(2)?.toFloatOrNull() ?: return false
-        val scale = if (cssWidth > 0f) view.width / cssWidth else 0f
-        if (scale <= 0f || view.height <= 0) return false
-        val down = SystemClock.uptimeMillis()
-        for ((action, at) in listOf(
-            MotionEvent.ACTION_DOWN to down,
-            MotionEvent.ACTION_UP to down + 50L,
-        )) {
-            val event = MotionEvent.obtain(down, at, action, x * scale, y * scale, 0)
-            view.dispatchTouchEvent(event)
-            event.recycle()
-        }
-        return true
+        return tapAt(x, y, cssWidth)
     }
 
     private fun send(js: String, onResult: ((String) -> Unit)?) {
@@ -942,6 +999,16 @@ class WebEngine(
             "related" -> applyRelated(o)
             "channel" -> _channel.value = parseChannel(o.optJSONObject("info"))
             "short" -> _short.value = parseShort(o.optJSONObject("info"))
+            // The You page's header, and Google's own chooser rows. Both are
+            // dropped when empty: an identity with nothing in it would blank the
+            // account card out from under the user while the header renders.
+            "account" -> parseAccount(o.optJSONObject("info"))?.let {
+                _events.tryEmit(PageEvent.Account(it))
+            }
+            "accounts" -> parseAccountRows(o).takeIf { it.isNotEmpty() }?.let {
+                _events.tryEmit(PageEvent.Accounts(it))
+            }
+            "google" -> _events.tryEmit(PageEvent.Google)
             // A Short whose carousel has not handed the player over. It is
             // reported while it lasts, so the answer is throttled inside.
             "shorts-stall" -> unstickShort(o.optString("videoId"))
@@ -1127,6 +1194,35 @@ class WebEngine(
             avatar = o.optString("avatar"),
             subscribed = o.optBoolean("subscribed"),
         )
+    }
+
+    /** Null when the page has an identity with nothing in it — see [PageEvent.Account]. */
+    private fun parseAccount(o: JSONObject?): AccountInfo? {
+        if (o == null) return null
+        val info = AccountInfo(
+            name = o.optString("name"),
+            handle = o.optString("handle"),
+            avatar = o.optString("avatar"),
+        )
+        if (info.name.isEmpty() && info.handle.isEmpty() && info.avatar.isEmpty()) return null
+        return info
+    }
+
+    private fun parseAccountRows(o: JSONObject): List<AccountRow> {
+        val rows = o.optJSONArray("rows") ?: return emptyList()
+        return (0 until rows.length()).mapNotNull { i ->
+            val row = rows.optJSONObject(i) ?: return@mapNotNull null
+            val email = row.optString("email")
+            if (email.isEmpty()) return@mapNotNull null
+            AccountRow(
+                name = row.optString("name").ifEmpty { email },
+                email = email,
+                avatar = row.optString("avatar"),
+                x = row.optDouble("x", -1.0).toFloat(),
+                y = row.optDouble("y", -1.0).toFloat(),
+                cssWidth = row.optDouble("cssWidth", 0.0).toFloat(),
+            )
+        }
     }
 
     /**

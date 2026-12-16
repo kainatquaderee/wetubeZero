@@ -14,6 +14,21 @@ const val SUBS_URL = "https://m.youtube.com/feed/subscriptions"
 const val LIBRARY_URL = "https://m.youtube.com/feed/library"
 const val YOU_URL = "https://m.youtube.com/feed/you"
 
+/**
+ * Google's own multi-account pages, opened inside the one WebView.
+ *
+ * The accounts are Google's, not ours: signing in happens on Google's own
+ * HTTPS page, so nothing here touches cookies and nothing has to be kept in
+ * step with Google rotating its session tokens. `AccountChooser` is the
+ * server-rendered list of the accounts already signed in — the page reads it
+ * and the app draws the rows natively — and `AddSession` is the sign-in form
+ * that adds one more. Both come back to `/` when they are done.
+ */
+const val ACCOUNT_CHOOSER_URL =
+    "https://accounts.google.com/AccountChooser?continue=https%3A%2F%2Fm.youtube.com%2F"
+const val ADD_ACCOUNT_URL =
+    "https://accounts.google.com/AddSession?continue=https%3A%2F%2Fm.youtube.com%2F"
+
 /** The tab a `startPage` setting names. Unknown values fall back to Home. */
 fun startPageUrl(page: String): String = when (page.lowercase()) {
     "shorts" -> SHORTS_URL

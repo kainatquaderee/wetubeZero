@@ -731,11 +731,12 @@ PAGES["web_PageEngine"] = [
 
 PAGES["web_PageEngine"] += [
     page(
-        "tap(name) / tapQuery / tapCss — a real touch on the page's own control",
+        "tap(name) / tapAt(x, y, cssWidth) / tapCss — a real touch on the page's own control",
         meta="web/WebEngine.kt — the page answers with a rect; the touch is dispatched along a finger's path",
-        h=1050,
+        h=1250,
         nodes=[
             node("s", "start", "tap(name)", 40, 40, w=240),
+            node("sa", "start", "tapAt(x, y, cssWidth)\n// Google's chooser rows have no name to ask for", 620, 40, w=440),
             node("p1", "proc", 'tapQuery("target", quote(name))', 40, 150, w=360, h=60),
             node(
                 "p2",
@@ -754,11 +755,13 @@ PAGES["web_PageEngine"] += [
                 "p3",
                 "proc",
                 "scale = view.width / cssWidth\n"
-                "if (scale <= 0f || view.height <= 0) return false",
+                "if (cssWidth <= 0f || x < 0f || y < 0f) return false\n"
+                "if (view.width <= 0 || view.height <= 0) return false\n"
+                "if (x*scale > view.width || y*scale > view.height) return false",
                 55,
                 590,
-                w=460,
-                h=70,
+                w=620,
+                h=100,
             ),
             node(
                 "p4",
@@ -767,11 +770,11 @@ PAGES["web_PageEngine"] += [
                 "ACTION_UP   at +50 ms\n"
                 "view.dispatchTouchEvent(...)",
                 55,
-                700,
+                740,
                 w=460,
                 h=90,
             ),
-            node("e1", "end", "true", 55, 840, w=140),
+            node("e1", "end", "true", 55, 880, w=140),
             node(
                 "n1",
                 "note",
@@ -797,6 +800,21 @@ PAGES["web_PageEngine"] += [
                 w=440,
                 h=170,
             ),
+            node(
+                "n3",
+                "note",
+                "tapAt is the same dispatcher without the naming\n"
+                "step, and tapCss is a thin parser in front of it, so\n"
+                "every trusted touch in the app funnels through one\n"
+                "place. Switching a Google account uses it: the\n"
+                "chooser row's centre arrives with the row, because\n"
+                "the switch is Google's own POST on Google's own\n"
+                "token and cannot be forged from Kotlin.",
+                840,
+                530,
+                w=440,
+                h=190,
+            ),
         ],
         edges=[
             edge("s", "p1"),
@@ -806,6 +824,7 @@ PAGES["web_PageEngine"] += [
             edge("d1", "p3", "YES"),
             edge("p3", "p4"),
             edge("p4", "e1"),
+            edge("sa", "p3", "skips the naming step"),
         ],
     ),
     page(
@@ -1130,6 +1149,20 @@ PAGES["web_WebBridge"] = [
                 w=330,
                 h=80,
             ),
+            node(
+                "p5b",
+                "proc",
+                'IDENTITY\n'
+                "  GOOGLE   -> PageEvent.Google\n"
+                "  ACCOUNT  -> PageEvent.Account(info)\n"
+                "  ACCOUNTS -> PageEvent.Accounts(rows)\n"
+                "  // dropped when empty: a blank identity\n"
+                "  // would empty the account card mid-render",
+                830,
+                400,
+                w=360,
+                h=120,
+            ),
             node("p6", "proc", "LOG\n  Log.d(\"wetubeZero\", msg)", 450, 530, w=330, h=60),
             node("p7", "proc", "else — ignore", 450, 620, w=330, h=50),
             node(
@@ -1163,12 +1196,14 @@ PAGES["web_WebBridge"] = [
             edge("d1", "p3", "report"),
             edge("d1", "p4", "ready"),
             edge("d1", "p5", "scrape"),
+            edge("d1", "p5b", "identity"),
             edge("d1", "p6", "log"),
             edge("d1", "p7", "other"),
             edge("p2", "p8"),
             edge("p3", "p8"),
             edge("p4", "p8"),
             edge("p5", "p8"),
+            edge("p5b", "p8"),
             edge("p6", "p8"),
             edge("p7", "p8"),
             edge("p8", "e"),
@@ -1304,8 +1339,8 @@ PAGES["web_WebBridge"] = [
 
 PAGES["assets_wetubezero"] = [
     page(
-        "wetubezero.js entry — re-injection guard, IS_YT / IS_TOP, the boot trigger",
-        meta="app/src/main/assets/wetubezero.js — the document-start IIFE, the two constants, and the three things that run before DOMContentLoaded",
+        "wetubezero.js entry — re-injection guard, IS_YT / IS_TOP / IS_GOOGLE, the boot trigger",
+        meta="app/src/main/assets/wetubezero.js — the document-start IIFE, the three constants, and the three things that run before DOMContentLoaded",
         h=1350,
         nodes=[
             node("s", "start", "wetubezero.js — document-start IIFE", 40, 40, w=340),
@@ -1329,9 +1364,19 @@ PAGES["assets_wetubezero"] = [
                 "var IS_TOP = try { window.top === window }\n"
                 "catch { false }   // a cross-origin frame reads as false",
                 40,
-                470,
+                450,
                 w=440,
                 h=80,
+            ),
+            node(
+                "pc2",
+                "proc",
+                "var IS_GOOGLE = hostname === 'accounts.google.com'\n"
+                "// the chooser and the sign-in form live here",
+                40,
+                555,
+                w=440,
+                h=72,
             ),
             node(
                 "pd",
@@ -1341,25 +1386,25 @@ PAGES["assets_wetubezero"] = [
                 "  sponsorSegments, lastSegmentIdx, showDislikes, hideShorts, captions,\n"
                 "  speed, quality, adSkip, tapGuardUntil, recording }",
                 40,
-                600,
+                665,
                 w=580,
                 h=130,
             ),
-            node("pe", "proc", "window.__wz = { version: 1, state, cmd, refresh }", 40, 780, w=440, h=60),
+            node("pe", "proc", "window.__wz = { version: 1, state, cmd, refresh }", 40, 825, w=440, h=60),
             node(
                 "pf",
                 "proc",
                 "if (IS_YT) { spoofVisibility(); applySettings(readSettings()); }\n"
                 "// the two things that have to precede YouTube's own first script",
                 40,
-                890,
+                915,
                 w=560,
                 h=80,
             ),
-            node("d2", "dec", "document.readyState === 'loading' ?", 55, 1020, w=340, h=116),
-            node("pg", "proc", "document.addEventListener('DOMContentLoaded', boot)", 520, 1010, w=440, h=60),
-            node("ph", "proc", "boot()   // the document is already parsed", 520, 1120, w=400, h=60),
-            node("eb", "end", "boot() has run — the page is live", 40, 1250, w=420),
+            node("d2", "dec", "document.readyState === 'loading' ?", 55, 1030, w=340, h=116),
+            node("pg", "proc", "document.addEventListener('DOMContentLoaded', boot)", 520, 1020, w=440, h=60),
+            node("ph", "proc", "boot()   // the document is already parsed", 520, 1130, w=400, h=60),
+            node("eb", "end", "boot() has run — the page is live", 40, 1230, w=420),
             node(
                 "n1",
                 "note",
@@ -1384,6 +1429,19 @@ PAGES["assets_wetubezero"] = [
                 w=460,
                 h=130,
             ),
+            node(
+                "n3",
+                "note",
+                "The injection is registered for every origin, so the same\n"
+                "script lands on accounts.google.com. There IS_GOOGLE keeps\n"
+                "YouTube's work out of the way: no style install, no display\n"
+                "mode, no 1 s report — a `google` marker and the accounts\n"
+                "reporter instead. cmd() answers '' on that page.",
+                1080,
+                530,
+                w=460,
+                h=170,
+            ),
         ],
         edges=[
             edge("s", "d1"),
@@ -1391,7 +1449,8 @@ PAGES["assets_wetubezero"] = [
             edge("pa", "ea"),
             edge("d1", "pb", "NO"),
             edge("pb", "pc"),
-            edge("pc", "pd"),
+            edge("pc", "pc2"),
+            edge("pc2", "pd"),
             edge("pd", "pe"),
             edge("pe", "pf"),
             edge("pf", "d2"),
@@ -2414,10 +2473,12 @@ PAGES["assets_wetubezero"] = [
     page(
         "cmd(message) — the host to page switch",
         meta="app/src/main/assets/wetubezero.js — one switch, one JSON value back, null when the name is unknown",
-        h=1250,
+        h=1380,
         nodes=[
             node("s", "start", "cmd({ cmd, arg })   // window.__wz.cmd", 40, 40, w=400),
-            node("p1", "proc", "name = message && message.cmd\narg = message ? message.arg : null\nv = video()   // captured once, up front", 40, 160, w=520, h=100),
+            node("d1", "dec", "IS_YT ?", 55, 160, w=220, h=110),
+            node("e0", "end", "'' — Google's page is left alone:\nno class, no player command", 560, 170, w=400),
+            node("p1", "proc", "name = message && message.cmd\narg = message ? message.arg : null\nv = video()   // captured once, up front", 40, 320, w=520, h=100),
             node(
                 "g1",
                 "group",
@@ -2444,17 +2505,19 @@ PAGES["assets_wetubezero"] = [
                 "sponsor   state.sponsorSegments = arg; lastSegmentIdx = -1\n"
                 "dislikes  injectDislike(arg)\n"
                 "related   postRelated()\n"
+                "target    targetRect(arg) -> \"<x>,<y>,<innerWidth>\"\n"
+                "          the control's centre, for a real touch\n"
                 "open      openVideo(String(arg || ''))    -> 'spa' | 'load' | 'none'\n"
                 "comments  comments(String(arg || 'open'))\n"
                 "recordStart / recordStop / recordPull   the recorder half (own pages)\n"
                 "navigate  location.href = String(arg);  back / forward / reload\n"
                 "default   -> null",
                 40,
-                320,
+                470,
                 w=660,
-                h=700,
+                h=740,
             ),
-            node("e", "end", "the host gets the page's answer", 40, 1060, w=400),
+            node("e", "end", "the host gets the page's answer", 40, 1250, w=400),
             node(
                 "n1",
                 "note",
@@ -2462,7 +2525,7 @@ PAGES["assets_wetubezero"] = [
                 "web/WebEngine.kt sends — so this switch is the app's complete wire\n"
                 "format, not a public API.",
                 780,
-                160,
+                320,
                 w=440,
                 h=120,
             ),
@@ -2473,13 +2536,15 @@ PAGES["assets_wetubezero"] = [
                 "guess: cmd('playpause') returns the new paused state, cmd('captions')\n"
                 "the new caption state, cmd('next') whether the page moved at all.",
                 780,
-                320,
+                480,
                 w=440,
                 h=130,
             ),
         ],
         edges=[
-            edge("s", "p1"),
+            edge("s", "d1"),
+            edge("d1", "e0", "NO — Google's page"),
+            edge("d1", "p1", "YES"),
             edge("p1", "g1"),
             edge("g1", "e"),
         ],
@@ -2623,7 +2688,7 @@ PAGES["assets_wetubezero"] = [
     page(
         "report() — the 1 s tick the whole native UI is built on",
         meta="app/src/main/assets/wetubezero.js — video change, rail retries, per-video re-apply, the orphaned recorder, the state packet",
-        h=1400,
+        h=1560,
         nodes=[
             node("s", "start", "report()   // every 1000 ms, and once at boot", 40, 40, w=440),
             node("p1", "proc", "v = video()\nid = currentVideoId()", 40, 150, w=300, h=60),
@@ -2708,16 +2773,45 @@ PAGES["assets_wetubezero"] = [
             node(
                 "p6",
                 "proc",
-                "post({ type: 'state', videoId, title, channel, time, duration,\n"
-                "       paused, buffering, ad, speed, captions })\n"
+                "post({ type: 'state', kind, videoId, title, channel, owner, likes,\n"
+                "       time, duration, paused, buffering, ad, speed, captions })\n"
                 "// buffering = readyState < 3 && !paused\n"
                 "// ad = the player has class ad-showing or ad-interrupting",
                 40,
                 980,
-                w=560,
+                w=580,
                 h=130,
             ),
-            node("e", "end", "the host has everything it draws", 40, 1150, w=420),
+            node("d5", "dec", "kind ?", 55, 1140, w=240, h=110),
+            node(
+                "p8",
+                "proc",
+                "channel  -> channelPageInfo(); post({ type: 'channel', info })",
+                440,
+                1120,
+                w=520,
+                h=66,
+            ),
+            node(
+                "p9",
+                "proc",
+                "shorts   -> shortsInfo(); post({ type: 'short', info })\n"
+                "            reportStall()   // a parked Short, if the handover stalled",
+                440,
+                1210,
+                w=520,
+                h=76,
+            ),
+            node(
+                "py",
+                "proc",
+                "isYouPage() (/feed/you) -> youPageInfo();\npost({ type: 'account', info })",
+                440,
+                1310,
+                w=520,
+                h=76,
+            ),
+            node("e", "end", "the host has everything it draws", 40, 1440, w=420),
             node(
                 "n1",
                 "note",
@@ -2770,23 +2864,44 @@ PAGES["assets_wetubezero"] = [
             edge("d3", "p5", "YES"),
             edge("d3", "p6", "NO"),
             edge("p5", "p6"),
-            edge("p6", "e"),
+            edge("p6", "d5"),
+            edge("d5", "p8", "channel"),
+            edge("d5", "p9", "shorts"),
+            edge("d5", "py", "a You page"),
+            edge("p8", "e"),
+            edge("p9", "e"),
+            edge("py", "e"),
         ],
     ),
     page(
         "boot() — one-time setup, three listeners, three timers",
         meta="app/src/main/assets/wetubezero.js — DOMContentLoaded (or immediately, if the document is already parsed), top frame only, once",
-        h=1200,
+        h=1400,
         nodes=[
             node("s", "start", "boot()", 40, 40, w=180),
             node("d1", "dec", "booted || !IS_TOP ?", 55, 140, w=300, h=116),
             node("e0", "end", "return — one boot per top document", 480, 150, w=360),
+            node("d0", "dec", "IS_GOOGLE ?", 55, 300, w=260, h=110),
+            node(
+                "p0",
+                "proc",
+                "post({ type: 'google' })\n"
+                "reportAccounts()\n"
+                "setInterval(reportAccounts, 1000)\n"
+                "// no style, no display mode, no report(): a sign-in\n"
+                "// form is not a feed and has no player",
+                440,
+                290,
+                w=520,
+                h=120,
+            ),
+            node("e0b", "end", "the host knows this page is Google's", 440, 440, w=400),
             node(
                 "p1",
                 "proc",
                 "booted = true\ninstallStyle()\ninstallShortsStyle()\napplyAudioOnly()\napplyDisplayMode()",
                 40,
-                310,
+                480,
                 w=320,
                 h=140,
             ),
@@ -2797,7 +2912,7 @@ PAGES["assets_wetubezero"] = [
                 "window.addEventListener('spfdone', applyPerVideo, true)\n"
                 "window.addEventListener('popstate', applyPerVideo, true)",
                 40,
-                490,
+                650,
                 w=580,
                 h=100,
             ),
@@ -2811,7 +2926,7 @@ PAGES["assets_wetubezero"] = [
                 "  preventDefault() + stopImmediatePropagation()\n"
                 "  post({ type: 'expand' })",
                 40,
-                630,
+                790,
                 w=580,
                 h=150,
             ),
@@ -2820,12 +2935,12 @@ PAGES["assets_wetubezero"] = [
                 "proc",
                 "setInterval(adAutoSkip, 250)\nsetInterval(sponsorTick, 250)\nsetInterval(report, 1000)",
                 40,
-                820,
+                980,
                 w=400,
                 h=100,
             ),
-            node("p5", "proc", "report()   // the first packet, immediately\npost({ type: 'ready' })", 40, 960, w=440, h=90),
-            node("e", "end", "the page is live and the host knows it", 40, 1090, w=440),
+            node("p5", "proc", "report()   // the first packet, immediately\npost({ type: 'ready' })", 40, 1120, w=440, h=90),
+            node("e", "end", "the page is live and the host knows it", 40, 1250, w=440),
             node(
                 "n1",
                 "note",
@@ -2836,7 +2951,7 @@ PAGES["assets_wetubezero"] = [
                 "dispatches to buy playback activation has to fall through to the\n"
                 "player and must not read as 'the user wants the big screen'.",
                 740,
-                140,
+                500,
                 w=480,
                 h=190,
             ),
@@ -2845,17 +2960,21 @@ PAGES["assets_wetubezero"] = [
                 "note",
                 "Everything is installed inside boot(), which runs once: neither a\n"
                 "re-injection nor an internal YouTube navigation may stack a second\n"
-                "listener or a second timer.",
+                "listener or a second timer. The Google branch returns before any\n"
+                "of that, so nothing here can ever reach a sign-in form.",
                 740,
-                360,
+                720,
                 w=480,
-                h=120,
+                h=130,
             ),
         ],
         edges=[
             edge("s", "d1"),
             edge("d1", "e0", "YES"),
-            edge("d1", "p1", "NO"),
+            edge("d1", "d0", "NO"),
+            edge("d0", "p0", "YES — Google's own page"),
+            edge("p0", "e0b"),
+            edge("d0", "p1", "NO"),
             edge("p1", "p2"),
             edge("p2", "p3"),
             edge("p3", "p4"),
@@ -3169,6 +3288,20 @@ PAGES["assets_wetubezero"] = [
                 w=430,
                 h=190,
             ),
+            node(
+                "n3",
+                "note",
+                "/feed/you deliberately stays 'browse': the You page's\n"
+                "identity is reported under that kind (see report()), so\n"
+                "the kind keeps describing the page's shape rather than\n"
+                "the native screen in front of it. Google's pages land on\n"
+                "'browse' too, and never report at all — boot() returns\n"
+                "before the first packet on them.",
+                900,
+                560,
+                w=430,
+                h=170,
+            ),
         ],
         edges=[
             edge("s", "d1"),
@@ -3402,27 +3535,26 @@ PAGES["assets_wetubezero"] = [
         ],
     ),
     page(
-        "headerModel() / dig() / channelPageInfo() — the channel header",
+        "pageHeaderInfo() / headerModel() / dig() — the shared header",
         meta="app/src/main/assets/wetubezero.js — the DOM header, then ytInitialData for whatever the DOM hid",
-        h=1200,
+        h=1380,
         nodes=[
-            node("s", "start", "channelPageInfo()", 40, 40, w=300),
-            node("d1", "dec", "isChannelPage() ?", 55, 150, w=280, h=110),
-            node("e0", "end", "null", 500, 170, w=140),
+            node("s", "start", "pageHeaderInfo()   // the channel page and the You page share it", 40, 40, w=560),
             node(
                 "p1",
                 "proc",
-                "root = yt-page-header-renderer | portal | document\n"
-                "name = h1 aria-label / text, strip ', verified'\n"
+                "root = yt-page-header-renderer | yt-page-header-portal | document\n"
+                "name = h1.dynamicTextViewModelH1 | h1, aria-label or text,\n"
+                "  strip a trailing ', verified'\n"
                 "leaves = root's span/h2/h3 with no children, deduped;\n"
                 "  first '@...' -> handle, '...videos' -> videos,\n"
                 "  '...subscribers' -> subscribers\n"
                 "no handle -> a[href^=\"/@\"]\n"
-                "avatar = yt-avatar-shape img | img[src*=yt3]",
-                55,
-                300,
-                w=560,
-                h=180,
+                "avatar = yt-avatar-shape img[src] | img[src*=yt3]",
+                40,
+                160,
+                w=600,
+                h=210,
             ),
             node(
                 "p2",
@@ -3430,12 +3562,12 @@ PAGES["assets_wetubezero"] = [
                 "m = headerModel()\n"
                 "// ytInitialData.header.pageHeaderRenderer\n"
                 "//   .content.pageHeaderViewModel",
-                55,
-                520,
+                40,
+                410,
                 w=430,
                 h=90,
             ),
-            node("d2", "dec", "m present ?", 55, 650, w=240, h=110),
+            node("d2", "dec", "m present ?", 55, 540, w=240, h=110),
             node(
                 "p3",
                 "proc",
@@ -3445,8 +3577,8 @@ PAGES["assets_wetubezero"] = [
                 "   -> parts[].text.content  (handle/videos/subs)\n"
                 " image.decoratedAvatarViewModel.avatar.\n"
                 "   avatarViewModel.image.sources  (last = sharpest)",
-                55,
-                800,
+                40,
+                690,
                 w=560,
                 h=180,
             ),
@@ -3456,11 +3588,31 @@ PAGES["assets_wetubezero"] = [
                 "return { name, handle, subscribers, videos,\n"
                 "  avatar, subscribed: subscribedState() }",
                 520,
-                700,
+                590,
                 w=460,
                 h=90,
             ),
-            node("e1", "end", "The native channel header", 55, 1030, w=300),
+            node("d3", "dec", "which page asked ?", 520, 730, w=280, h=110),
+            node(
+                "p5",
+                "proc",
+                "channelPageInfo() -> isChannelPage() ? pageHeaderInfo() : null",
+                520,
+                900,
+                w=520,
+                h=60,
+            ),
+            node(
+                "p6",
+                "proc",
+                "youPageInfo() -> isYouPage() (/feed/you) ? pageHeaderInfo() : null",
+                520,
+                990,
+                w=520,
+                h=60,
+            ),
+            node("e1", "end", "The native channel header", 40, 1130, w=300),
+            node("e2", "end", "The native You screen's account card", 520, 1110, w=380),
             node(
                 "n1",
                 "note",
@@ -3470,8 +3622,8 @@ PAGES["assets_wetubezero"] = [
                 "forever. The data model has the same URL from the\n"
                 "start, so it is the fallback for every field the\n"
                 "DOM did not give.",
-                880,
-                150,
+                960,
+                160,
                 w=430,
                 h=170,
             ),
@@ -3481,23 +3633,133 @@ PAGES["assets_wetubezero"] = [
                 "dig(o, ...) walks nested keys without a try/catch at\n"
                 "every step — the header model is deep and every\n"
                 "level is optional, depending on the shape of the\n"
-                "channel page.",
-                880,
-                360,
+                "page.",
+                960,
+                370,
                 w=430,
                 h=140,
             ),
+            node(
+                "n3",
+                "note",
+                "One scrape, two callers: the markup is the same\n"
+                "yt-page-header-* on both pages and only the\n"
+                "metadata differs — a channel shows '@handle /\n"
+                "N videos', /feed/you shows the account name and\n"
+                "avatar. Each caller gates the URL shape, so a\n"
+                "channel page can never be read as the You page.",
+                960,
+                550,
+                w=430,
+                h=170,
+            ),
         ],
         edges=[
-            edge("s", "d1"),
-            edge("d1", "e0", "NO"),
-            edge("d1", "p1", "YES"),
+            edge("s", "p1"),
             edge("p1", "p2"),
             edge("p2", "d2"),
             edge("d2", "p3", "YES"),
             edge("d2", "p4", "NO"),
             edge("p3", "p4"),
-            edge("p4", "e1"),
+            edge("p4", "d3"),
+            edge("d3", "p5", "a channel"),
+            edge("d3", "p6", "a You page"),
+            edge("p5", "e1"),
+            edge("p6", "e2"),
+        ],
+    ),
+    page(
+        "accountsInfo() / reportAccounts() — Google's chooser, read in place",
+        meta="app/src/main/assets/wetubezero.js — the rows the native Accounts overlay draws, read off Google's own page and polled until they settle",
+        h=1050,
+        nodes=[
+            node("s", "start", "reportAccounts()   // once at boot, then every 1000 ms", 40, 40, w=520),
+            node(
+                "p1",
+                "proc",
+                "rows = []\n"
+                "for el of document.querySelectorAll('[data-identifier]'):\n"
+                "  email = el.data-identifier            // skip if empty\n"
+                "  label = [jsname=V1ur5d] | [data-email]\n"
+                "  img   = el's first img[src]\n"
+                "  r     = el.getBoundingClientRect()",
+                40,
+                160,
+                w=560,
+                h=170,
+            ),
+            node(
+                "p2",
+                "proc",
+                "rows.push({ name: label || email, email, avatar,\n"
+                "  x: r.left + r.width / 2,\n"
+                "  y: r.top + r.height / 2,\n"
+                "  cssWidth: window.innerWidth })",
+                40,
+                370,
+                w=560,
+                h=140,
+            ),
+            node("d1", "dec", "JSON.stringify(rows) ===\nlastAccounts ?", 55, 550, w=360, h=130),
+            node("e0", "end", "return — nothing moved, stay quiet", 520, 570, w=440),
+            node(
+                "p3",
+                "proc",
+                "lastAccounts = signature\npost({ type: 'accounts', rows: rows })",
+                40,
+                730,
+                w=460,
+                h=90,
+            ),
+            node("e1", "end", "the native Accounts overlay draws the rows", 40, 860, w=520),
+            node(
+                "n1",
+                "note",
+                "Read, never copied. Google rotates __Secure-1PSIDTS\n"
+                "every twenty-odd minutes and keeps part of the\n"
+                "account state outside the cookie jar, so a snapshot\n"
+                "would be wrong within the half hour. The chooser is\n"
+                "the one page where Google itself lists the accounts,\n"
+                "and it is the page that knows which one is current.",
+                960,
+                160,
+                w=450,
+                h=190,
+            ),
+            node(
+                "n2",
+                "note",
+                "Polled because the chooser renders after Google's own\n"
+                "bootstrap, so the first look is usually an empty\n"
+                "document. The signature check is what keeps the poll\n"
+                "silent: it speaks only when a row appears, moves or\n"
+                "goes away.",
+                960,
+                380,
+                w=450,
+                h=150,
+            ),
+            node(
+                "n3",
+                "note",
+                "Each row carries the centre of its own rect in CSS\n"
+                "pixels — the exact place the host's real touch has to\n"
+                "land. \"Use another account\" is deliberately not\n"
+                "scraped: adding one is our own row, which opens\n"
+                "Google's sign-in form directly.",
+                960,
+                560,
+                w=450,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "d1"),
+            edge("d1", "e0", "YES"),
+            edge("d1", "p3", "NO"),
+            edge("p3", "e1"),
         ],
     ),
     page(

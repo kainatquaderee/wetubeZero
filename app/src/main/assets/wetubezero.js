@@ -47,6 +47,20 @@
     try { return window.top === window; } catch (_) { return false; }
   })();
 
+  /*
+   * Google's own account pages, loaded in this same WebView on purpose.
+   *
+   * The accounts belong to Google, so adding and switching them happens on
+   * Google's own HTTPS page rather than by copying cookies around: Google
+   * rotates its session cookies every few minutes and keeps half the account
+   * state outside the cookie jar, so a snapshot-and-restore would be wrong the
+   * moment it was taken. None of YouTube's treatment belongs on those pages —
+   * no `wz-*` classes, no player, no `ready` — but the one thing the host does
+   * want from them is the list of accounts Google is already signed in with,
+   * which is scraped from Google's own server-rendered rows.
+   */
+  var IS_GOOGLE = /(^|\.)accounts\.google\.com$/.test(location.hostname);
+
   var state = {
     mode: 'BROWSE',
     audioOnly: false,
@@ -129,6 +143,14 @@
   /** Channel-page URL shapes: /@handle, /channel/ID, /c/name, /user/name. */
   function isChannelPage() {
     return /^\/(?:@|channel\/|c\/|user\/)/.test(location.pathname);
+  }
+
+  /**
+   * The "You" tab's own page. It is not a channel and not browse chrome: its
+   * header is the signed-in account, which the native You screen renders.
+   */
+  function isYouPage() {
+    return /^\/feed\/you/.test(location.pathname);
   }
 
   /**
@@ -393,8 +415,13 @@
     } catch (_) { return null; }
   }
 
-  function channelPageInfo() {
-    if (!isChannelPage()) return null;
+  /**
+   * The header both the channel page and `/feed/you` draw. The two pages carry
+   * the same `yt-page-header-*` markup — only the metadata differs (a channel
+   * shows "@handle / N videos", the You page shows just the account name and
+   * avatar) — so one scrape serves both and each caller gates the URL shape.
+   */
+  function pageHeaderInfo() {
     var root = document.querySelector('yt-page-header-renderer') ||
       document.querySelector('yt-page-header-portal') || document;
     var h1 = root.querySelector('h1.dynamicTextViewModelH1') || root.querySelector('h1');
@@ -459,6 +486,76 @@
       avatar: avatar,
       subscribed: subscribedState(),
     };
+  }
+
+  function channelPageInfo() {
+    return isChannelPage() ? pageHeaderInfo() : null;
+  }
+
+  /** The signed-in account's own header, for the native You screen. */
+  function youPageInfo() {
+    return isYouPage() ? pageHeaderInfo() : null;
+  }
+
+  // ----------------------------------------------------------------- accounts
+
+  /**
+   * The accounts Google is already signed in with, read off its own chooser.
+   *
+   * Nothing is taken from the cookie jar: Google rotates its session cookies
+   * every few minutes and keeps a good part of the account state outside them,
+   * so a copy of the jar would be wrong within the half hour. The chooser is
+   * the one page where Google itself lists the accounts, and it is the page
+   * that knows which one is current, so the rows are read here and the host
+   * draws them natively. Switching is a *real touch* on Google's own row (see
+   * the host's `tapAt`), because the switch is Google's own POST with its own
+   * token — not something this side can forge.
+   *
+   * Each row carries the centre of its own rect in CSS pixels, which is what
+   * the host needs to place that touch.
+   *
+   * "Use another account" is deliberately not scraped: adding one is our own
+   * row, which loads Google's sign-in form directly, so there is no reason to
+   * depend on Google keeping that row where it is.
+   */
+  function accountsInfo() {
+    var rows = [];
+    var cards = document.querySelectorAll('[data-identifier]');
+    for (var i = 0; i < cards.length; i++) {
+      var el = cards[i];
+      var email = String(el.getAttribute('data-identifier') || '');
+      if (!email) continue;
+      var label = el.querySelector('[jsname="V1ur5d"]') || el.querySelector('[data-email]');
+      var img = el.querySelector('img[src]');
+      var r = el.getBoundingClientRect();
+      rows.push({
+        name: ((label && label.textContent) || email).trim(),
+        email: email,
+        avatar: (img && img.getAttribute('src')) || '',
+        x: r.left + r.width / 2,
+        y: r.top + r.height / 2,
+        cssWidth: window.innerWidth || 0,
+      });
+    }
+    return rows;
+  }
+
+  var lastAccounts = '';
+
+  /**
+   * Posts the account rows whenever they change.
+   *
+   * Polled rather than reported once: Google renders the chooser after its own
+   * bootstrap, so the first look is usually an empty document. The signature
+   * check is what keeps the poll quiet — it only speaks when a row appears,
+   * moves or goes away.
+   */
+  function reportAccounts() {
+    var rows = accountsInfo();
+    var signature = JSON.stringify(rows);
+    if (signature === lastAccounts) return;
+    lastAccounts = signature;
+    post({ type: 'accounts', rows: rows });
   }
 
   /**
@@ -1244,6 +1341,10 @@
   // ----------------------------------------------------------------- commands
 
   function cmd(message) {
+    // Google's own account pages are visited in this WebView too, and none of
+    // YouTube's treatment belongs on them: a `mode` would add a `wz-*` class to
+    // a sign-in form. There is also no player to command there.
+    if (!IS_YT) return '';
     var name = message && message.cmd;
     var arg = message ? message.arg : null;
     var v = video();
@@ -1548,6 +1649,9 @@
       var sinfo = shortsInfo();
       if (sinfo) post({ type: 'short', info: sinfo });
       reportStall();
+    } else if (isYouPage()) {
+      var yinfo = youPageInfo();
+      if (yinfo) post({ type: 'account', info: yinfo });
     }
   }
 
@@ -1558,6 +1662,16 @@
   function boot() {
     if (booted || !IS_TOP) return;
     booted = true;
+    // Google's own account pages get none of YouTube's treatment: no `wz-*`
+    // class, no display mode, no `ready`. The host only wants the account list
+    // the chooser draws, and it says which page this is so the host can tell a
+    // sign-in page from a browse page.
+    if (IS_GOOGLE) {
+      post({ type: 'google' });
+      reportAccounts();
+      setInterval(reportAccounts, 1000);
+      return;
+    }
     installStyle();
     installShortsStyle();
     applyAudioOnly();

@@ -8,6 +8,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -28,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -41,10 +44,10 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subscriptions
+import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -79,13 +82,16 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import dev.wetube.zero.core.ACCOUNT_CHOOSER_URL
+import dev.wetube.zero.core.ADD_ACCOUNT_URL
 import dev.wetube.zero.core.HOME_URL
 import dev.wetube.zero.core.IncomingLink
+import dev.wetube.zero.core.LIBRARY_URL
 import dev.wetube.zero.core.SHORTS_URL
 import dev.wetube.zero.core.SUBS_URL
-import dev.wetube.zero.core.LIBRARY_URL
 import dev.wetube.zero.core.YOU_URL
 import dev.wetube.zero.core.searchUrl
+import dev.wetube.zero.core.startPageUrl
 import dev.wetube.zero.core.shortsUrl
 import dev.wetube.zero.core.watchUrl
 import dev.wetube.zero.data.DownloadManager
@@ -96,6 +102,8 @@ import dev.wetube.zero.ui.theme.ZeroPalette
 import dev.wetube.zero.ui.watch.AudioScreen
 import dev.wetube.zero.ui.watch.WatchOverlay
 import dev.wetube.zero.web.AdBlocker
+import dev.wetube.zero.web.AccountInfo
+import dev.wetube.zero.web.AccountRow
 import dev.wetube.zero.web.ChannelInfo
 import dev.wetube.zero.web.PageEvent
 import dev.wetube.zero.web.PageMode
@@ -113,7 +121,7 @@ enum class ZeroTab(val label: String, val icon: ImageVector, val url: String) {
 }
 
 /** What the single WebView is currently being asked to be. */
-private enum class Surface { BROWSE, CHANNEL, WATCH, FULLSCREEN, MINI, AUDIO }
+private enum class Surface { BROWSE, CHANNEL, WATCH, FULLSCREEN, MINI, AUDIO, YOU }
 
 /**
  * A page the WebView owns end to end, with no native chrome over it.
@@ -125,7 +133,7 @@ private enum class Surface { BROWSE, CHANNEL, WATCH, FULLSCREEN, MINI, AUDIO }
 private enum class PageScreen { SHORTS, COMMENTS, DETAILS }
 
 /** A native screen drawn over a parked WebView. */
-private enum class Overlay { SETTINGS, DOWNLOADS, ABOUT }
+private enum class Overlay { ACCOUNTS, DOWNLOADS, ABOUT }
 
 private object Bars {
     val Top = 56.dp
@@ -182,10 +190,33 @@ fun ZeroRoot(
     val context = LocalContext.current
     val activity = context as? Activity
 
-    var tab by rememberSaveable { mutableStateOf(ZeroTab.HOME) }
-    var surface by rememberSaveable { mutableStateOf(Surface.BROWSE) }
+    // The shell opens on whatever page [MainActivity] already loaded, rather
+    // than always on Home: a start page of "You" would otherwise load the You
+    // page into the WebView and draw the Home bar over it.
+    val initialTab = remember {
+        ZeroTab.entries.firstOrNull { it.url == startPageUrl(app.startPage) } ?: ZeroTab.HOME
+    }
+    var tab by rememberSaveable { mutableStateOf(initialTab) }
+    var surface by rememberSaveable {
+        mutableStateOf(if (initialTab == ZeroTab.YOU) Surface.YOU else Surface.BROWSE)
+    }
     var overlay by rememberSaveable { mutableStateOf<Overlay?>(null) }
     var pageScreen by rememberSaveable { mutableStateOf<PageScreen?>(null) }
+
+    // The signed-in account, and the rows Google's own chooser last listed.
+    //
+    // Both are events the page sends, not flows the engine holds: identity
+    // belongs to Google, this side only draws it, and it is rebuilt from the
+    // page's next tick if the shell is recreated. The account is null until the
+    // You page says who is signed in.
+    var account by remember { mutableStateOf<AccountInfo?>(null) }
+    var accounts by remember { mutableStateOf<List<AccountRow>>(emptyList()) }
+    // The accounts overlay has two modes: the list read off Google's chooser,
+    // and Google's own sign-in form shown as-is so a password can be typed.
+    var accountsSignIn by rememberSaveable { mutableStateOf(false) }
+    // True while the page is Google's. The YouTube `ready` that follows one of
+    // these is the end of a sign-in or a switch, and the shell has to come back.
+    var sawGoogle by rememberSaveable { mutableStateOf(false) }
 
     // A saved file being played natively. Held as a path so it survives a
     // configuration change, and resolved back to its row for the title and kind.
@@ -277,6 +308,25 @@ fun ZeroRoot(
                         }
                     }
                 }
+                // Google's own page is up: its chooser, or a sign-in form. The
+                // shell remembers it so the YouTube `ready` that ends it can be
+                // told apart from any other load.
+                event is PageEvent.Google -> sawGoogle = true
+                // The You page's header, and the chooser's rows.
+                event is PageEvent.Account -> account = event.info
+                event is PageEvent.Accounts -> accounts = event.rows
+                // A sign-in or a switch finished and YouTube is back. Coming
+                // home lands on `/`, which does not re-read the identity, so the
+                // You page is asked for it again — it is the only page that
+                // knows which account is signed in now.
+                event is PageEvent.Ready && sawGoogle -> {
+                    sawGoogle = false
+                    if (overlay == Overlay.ACCOUNTS) {
+                        overlay = null
+                        accountsSignIn = false
+                    }
+                    if (surface == Surface.YOU) engine.load(YOU_URL)
+                }
             }
         }
     }
@@ -326,6 +376,69 @@ fun ZeroRoot(
         }
     }
 
+    /**
+     * A tab was picked.
+     *
+     * The You tab is native, which is the one difference: its page is there only
+     * to say who is signed in, so once that is known the tab opens the native
+     * screen and nothing is loaded — the page stays parked behind it.
+     */
+    val openTab: (ZeroTab) -> Unit = { next ->
+        tab = next
+        overlay = null
+        engine.setMode(PageMode.BROWSE)
+        if (next == ZeroTab.YOU) {
+            surface = Surface.YOU
+            if (account == null) engine.load(next.url)
+        } else {
+            surface = Surface.BROWSE
+            engine.load(next.url)
+        }
+    }
+
+    /**
+     * The way out of the You tab.
+     *
+     * You is a native cover over a parked page, so there is no page to go back
+     * to. The way out is a tab out, and Home is the one that is always there.
+     */
+    val leaveYou: () -> Unit = {
+        tab = ZeroTab.HOME
+        surface = Surface.BROWSE
+        engine.setMode(PageMode.BROWSE)
+        engine.load(HOME_URL)
+    }
+
+    /**
+     * Google's own chooser, opened for the rows it draws.
+     *
+     * The list is read off the page rather than out of the cookie jar: Google
+     * rotates its session tokens every few minutes and keeps a good part of the
+     * account state outside the cookies, so a list built from them would be
+     * wrong within the half hour. The page is server-rendered, so it is the one
+     * place that knows the accounts for certain.
+     */
+    val openAccounts: () -> Unit = {
+        overlay = Overlay.ACCOUNTS
+        accountsSignIn = false
+        engine.setMode(PageMode.BROWSE)
+        engine.load(ACCOUNT_CHOOSER_URL)
+    }
+
+    /** Leaves the accounts overlay, and leaves Google's page with it. */
+    val closeAccounts: () -> Unit = {
+        overlay = null
+        accountsSignIn = false
+        if (surface == Surface.YOU) {
+            // Deliberately walking off Google's page rather than waiting for it
+            // to walk off itself, so the flag is cleared here too: the reload
+            // below is the only return that is coming, and the flag must not
+            // make it happen twice.
+            sawGoogle = false
+            engine.load(YOU_URL)
+        }
+    }
+
     // Fullscreen means business: bars gone, and the window held to landscape.
     val immersive = surface == Surface.FULLSCREEN
 
@@ -350,6 +463,13 @@ fun ZeroRoot(
         when {
             offlinePath != null -> offlinePath = null
             pageScreen != null -> leavePage()
+            // Signing in steps back to the account list rather than out of the
+            // overlay: Google's form is a detour, not a screen of its own.
+            overlay == Overlay.ACCOUNTS && accountsSignIn -> {
+                accountsSignIn = false
+                engine.load(ACCOUNT_CHOOSER_URL)
+            }
+            overlay == Overlay.ACCOUNTS -> closeAccounts()
             overlay != null -> overlay = null
             surface == Surface.FULLSCREEN || surface == Surface.AUDIO -> {
                 engine.setMode(PageMode.WATCH)
@@ -362,6 +482,7 @@ fun ZeroRoot(
                 surface = Surface.WATCH
             }
             surface == Surface.CHANNEL -> leaveChannel()
+            surface == Surface.YOU -> leaveYou()
             surface == Surface.WATCH -> {
                 engine.setMode(PageMode.BROWSE)
                 surface = Surface.BROWSE
@@ -390,9 +511,17 @@ fun ZeroRoot(
         // only native pixels the feed must not sit under.
         val inset = Modifier.fillMaxSize().padding(top = Bars.Top, bottom = Bars.Bottom)
         val slot = when {
-            // Parked, never detached: a saved file is playing and the page must
-            // not lose the player it is holding behind us.
-            overlay != null || offlinePath != null -> Modifier.fillMaxSize().alpha(0f)
+            // Google's sign-in form is the one page that has to be seen and
+            // typed into, so it keeps the window — under our bar and nothing
+            // else, because the form scrolls the whole height.
+            overlay == Overlay.ACCOUNTS && accountsSignIn ->
+                Modifier.fillMaxSize().padding(top = Bars.Top)
+            // Parked, never detached: a saved file is playing, or a native
+            // screen is drawn over the page and has to keep it alive behind —
+            // the You screen is exactly that, and it is why opening it cannot
+            // interrupt playback the way a reload would.
+            overlay != null || offlinePath != null || surface == Surface.YOU ->
+                Modifier.fillMaxSize().alpha(0f)
             pageScreen != null -> Modifier.fillMaxSize()
             // The channel screen draws its own head, so the page starts under it;
             // the page's own tab row is the first thing in that slot.
@@ -422,9 +551,24 @@ fun ZeroRoot(
                 topLeft = pageScreen == PageScreen.SHORTS,
             )
 
-            overlay == Overlay.SETTINGS -> NativeScreen("Settings", { overlay = null }) {
-                SettingsScreen(app, settings, downloads)
-            }
+            overlay == Overlay.ACCOUNTS -> AccountsScreen(
+                rows = accounts,
+                current = account,
+                signIn = accountsSignIn,
+                onClose = closeAccounts,
+                onBack = {
+                    accountsSignIn = false
+                    engine.load(ACCOUNT_CHOOSER_URL)
+                },
+                // Switching is a *real touch* on Google's own row: the switch is
+                // Google's POST with Google's token, and only a trusted touch
+                // carries the gesture it checks for.
+                onPick = { row -> engine.tapAt(row.x, row.y, row.cssWidth) },
+                onAdd = {
+                    accountsSignIn = true
+                    engine.load(ADD_ACCOUNT_URL)
+                },
+            )
 
             overlay == Overlay.DOWNLOADS -> NativeScreen("Downloads", { overlay = null }) {
                 DownloadsScreen(
@@ -443,15 +587,23 @@ fun ZeroRoot(
                 AboutScreen()
             }
 
+            // The You tab, drawn natively over a parked page. It is the phone
+            // app's You tab: the account at the top, and every preference the
+            // app has underneath, instead of YouTube's web copy of the same
+            // thing — which is also what the Library tab already is.
+            surface == Surface.YOU -> YouScreen(
+                account = account,
+                onAccounts = openAccounts,
+                tab = tab,
+                onTab = openTab,
+            ) {
+                SettingsScreen(app, settings, downloads)
+            }
+
             surface == Surface.CHANNEL -> ChannelChrome(
                 channel = channelPage,
                 tab = tab,
-                onTab = { next ->
-                    tab = next
-                    engine.setMode(PageMode.BROWSE)
-                    surface = Surface.BROWSE
-                    engine.load(next.url)
-                },
+                onTab = openTab,
                 onBack = leaveChannel,
                 onSubscribe = { engine.tap("subscribe") },
             )
@@ -580,13 +732,7 @@ fun ZeroRoot(
                 BrowseChrome(
                     tab = tab,
                     blocked = blocked,
-                    onTab = { next ->
-                        tab = next
-                        overlay = null
-                        engine.setMode(PageMode.BROWSE)
-                        surface = Surface.BROWSE
-                        engine.load(next.url)
-                    },
+                    onTab = openTab,
                     onSearch = { query -> engine.load(searchUrl(query)) },
                     onOpen = { which ->
                         overlay = which
@@ -602,7 +748,11 @@ fun ZeroRoot(
         // pause or go back to the video.
         // Not over the offline screen: that screen has its own transport, and the
         // page behind it is parked precisely so the two never sound at once.
-        if (overlay != null && offlinePath == null && player.hasVideo) {
+        // Not over the accounts overlay either: Google's pages never report a
+        // state, so the title it would show is the last video's, not this page's.
+        val showTransport = offlinePath == null && player.hasVideo &&
+            overlay != Overlay.ACCOUNTS && (overlay != null || surface == Surface.YOU)
+        if (showTransport) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = Bars.Bottom)) {
                 NowPlayingBar(
                     player = player,
@@ -792,6 +942,243 @@ private fun NativeScreen(
     }
 }
 
+/**
+ * The You tab.
+ *
+ * YouTube's own You tab is the settings page, and its Library tab is the same
+ * screen twice. Here the You tab is ours: the account is the first thing on it,
+ * everything the app can be configured to do is under that, and Library keeps
+ * the library.
+ *
+ * The page is still loaded behind this — parked, never detached — because the
+ * account is Google's and the only thing that knows which one is signed in is
+ * the You page itself. Nothing here is stored.
+ */
+@Composable
+private fun YouScreen(
+    account: AccountInfo?,
+    onAccounts: () -> Unit,
+    tab: ZeroTab,
+    onTab: (ZeroTab) -> Unit,
+    settings: @Composable () -> Unit,
+) {
+    Column(Modifier.fillMaxSize().background(ZeroPalette.Canvas)) {
+        AccountCard(account = account, onClick = onAccounts)
+        // The settings list owns its own scroll, so it gets the rest of the
+        // window and the card stays where the thumb can find it.
+        Box(Modifier.weight(1f)) { settings() }
+        ZeroBottomBar(tab = tab, onTab = onTab)
+    }
+}
+
+/** Who is signed in, and the way to the accounts overlay. */
+@Composable
+private fun AccountCard(account: AccountInfo?, onClick: () -> Unit) {
+    val avatar = account?.avatar.orEmpty()
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(ZeroPalette.Elevated)
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (avatar.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(ZeroPalette.Raised),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Filled.Person, contentDescription = null, tint = ZeroPalette.Muted)
+            }
+        } else {
+            Thumb(
+                url = avatar,
+                modifier = Modifier.size(44.dp).clip(CircleShape),
+                contentDescription = null,
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = account?.name?.takeIf { it.isNotBlank() } ?: "Not signed in",
+                style = MaterialTheme.typography.titleMedium,
+                color = ZeroPalette.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = account?.handle?.takeIf { it.isNotBlank() } ?: "Tap to add an account",
+                style = MaterialTheme.typography.labelMedium,
+                color = ZeroPalette.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Icon(
+            Icons.Filled.SwitchAccount,
+            contentDescription = "Accounts",
+            tint = ZeroPalette.Muted,
+        )
+    }
+}
+
+/**
+ * The accounts overlay.
+ *
+ * Two modes, one screen. The list is ours — Google's chooser draws the rows but
+ * its own chrome is not worth keeping — and adding an account is Google's own
+ * sign-in page shown as it is, because a password belongs to Google's form and
+ * nowhere else. Nothing about the accounts is copied: the switch is a real touch
+ * on Google's own row, so the session is Google's own throughout.
+ */
+@Composable
+private fun AccountsScreen(
+    rows: List<AccountRow>,
+    current: AccountInfo?,
+    signIn: Boolean,
+    onClose: () -> Unit,
+    onBack: () -> Unit,
+    onPick: (AccountRow) -> Unit,
+    onAdd: () -> Unit,
+) {
+    if (signIn) {
+        // Only the bar is drawn: everything under it is Google's page, left
+        // exactly as Google renders it.
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(Bars.Top)
+                .background(ZeroPalette.Canvas)
+                .padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = ZeroPalette.Text,
+                )
+            }
+            Text(
+                text = "Add account",
+                style = MaterialTheme.typography.titleMedium,
+                color = ZeroPalette.Text,
+            )
+        }
+        return
+    }
+
+    Column(Modifier.fillMaxSize().background(ZeroPalette.Canvas)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(Bars.Top).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onClose) {
+                Icon(Icons.Filled.Close, contentDescription = "Close", tint = ZeroPalette.Text)
+            }
+            Text(
+                text = "Accounts",
+                style = MaterialTheme.typography.titleLarge,
+                color = ZeroPalette.Text,
+            )
+        }
+
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 32.dp),
+        ) {
+            // The chooser renders a beat after its own bootstrap, so an empty
+            // list is a "not yet", not a "none".
+            if (rows.isEmpty()) {
+                Text(
+                    text = "Looking for accounts…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ZeroPalette.Dim,
+                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                )
+            }
+            rows.forEach { row ->
+                AccountListRow(
+                    row = row,
+                    current = isCurrentAccount(row, current),
+                    onClick = { onPick(row) },
+                )
+            }
+            if (rows.isNotEmpty()) RowDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Filled.Add, contentDescription = null, tint = ZeroPalette.Accent)
+                Spacer(Modifier.width(14.dp))
+                Text(
+                    text = "Add account",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = ZeroPalette.Text,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountListRow(row: AccountRow, current: Boolean, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Thumb(
+            url = row.avatar,
+            modifier = Modifier.size(40.dp).clip(CircleShape),
+            contentDescription = null,
+        )
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = row.name,
+                style = MaterialTheme.typography.bodyLarge,
+                color = ZeroPalette.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = row.email,
+                style = MaterialTheme.typography.labelMedium,
+                color = ZeroPalette.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (current) {
+            Icon(Icons.Filled.Check, contentDescription = "Signed in", tint = ZeroPalette.Accent)
+        }
+    }
+}
+
+/**
+ * Which row is the signed-in one.
+ *
+ * Google's chooser does not mark it in any way the DOM shows, so the row is
+ * matched by the display name against the You page's own header — the only
+ * place the current account is stated. The name is what both pages draw, so it
+ * is the one field the two have in common.
+ */
+private fun isCurrentAccount(row: AccountRow, current: AccountInfo?): Boolean {
+    val name = current?.name.orEmpty()
+    return name.isNotBlank() && row.name.equals(name, ignoreCase = true)
+}
+
 @Composable
 private fun PageBackButton(onClick: () -> Unit, topLeft: Boolean = false) {
     // One floating affordance over a page that otherwise looks and behaves
@@ -906,11 +1293,6 @@ private fun BrowseChrome(
                     // Anchored to the button, not to the bar: a menu that opened
                     // under the app title would be pointing at the wrong thing.
                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Settings") },
-                            leadingIcon = { Icon(Icons.Filled.Settings, null) },
-                            onClick = { menu = false; onOpen(Overlay.SETTINGS) },
-                        )
                         DropdownMenuItem(
                             text = { Text("Downloads") },
                             leadingIcon = { Icon(Icons.Filled.Download, null) },
