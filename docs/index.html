@@ -30,6 +30,7 @@
       <a href="#screens">Screens</a>
       <a href="#limits">Limits</a>
       <a href="#build">Build</a>
+      <a class="gh" href="https://github.com/kainatquaderee/wetubeZero/releases/latest">Download</a>
       <a class="gh" href="https://github.com/kainatquaderee/wetubeZero">Source</a>
     </nav>
   </div>
@@ -52,9 +53,9 @@
         </p>
 
         <div class="cta">
-          <a class="btn primary" href="#build">Build it</a>
+          <a class="btn primary" href="https://github.com/kainatquaderee/wetubeZero/releases/latest">Download the APK</a>
           <a class="btn ghost" href="https://github.com/kainatquaderee/wetubeZero">Source on GitHub</a>
-          <a class="btn ghost" href="#screens">See the screens</a>
+          <a class="btn ghost" href="#build">Build it</a>
         </div>
 
         <ul class="facts">
@@ -384,8 +385,10 @@
       <div class="kicker">Build</div>
       <h2>Two commands and a phone</h2>
       <p class="section-lede">
-        JDK 17 and the Android SDK for API 35. No published release yet — the repository is
-        the distribution.
+        JDK 17 and the Android SDK for API 35 — or nothing at all: every
+        <code class="inline">v*</code> tag publishes a signed APK from
+        <a href="https://github.com/kainatquaderee/wetubeZero/releases">the releases page</a>, checksummed, so a phone
+        can install it without a build machine.
       </p>
       <pre><span class="c"># one universal debug APK, no ABI split</span>
 ./gradlew :app:assembleDebug        <span class="c"># app/build/outputs/apk/debug/app-debug.apk</span>
@@ -399,14 +402,21 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</pre>
 
       <div class="grid c3" style="margin-top:26px">
         <div class="card">
-          <h3>Signing</h3>
+          <h3>Signing &amp; releases</h3>
           <p>
             <code class="inline">assembleRelease</code> expects signing material
             (<code class="inline">keystore.properties</code> or the
             <code class="inline">WETUBE_KEYSTORE_*</code> variables) and fails at packaging
-            without it; <code class="inline">-PallowDebugSigning=true</code> opts a local
-            test build into debug signing instead.
+            without it, so a debug-signed artifact can never pass for a real one;
+            <code class="inline">-PallowDebugSigning=true</code> opts a local test build into
+            debug signing instead.
           </p>
+          <p>
+            CI holds the same key in repository secrets. Pushing a tag is the whole release:
+          </p>
+          <pre style="margin-top:12px">git tag v0.1.1 &amp;&amp; git push origin v0.1.1
+<span class="c"># lint → tests → both APKs → verify 16 KB + signature
+# → release with wetubeZero-v0.1.1.apk and SHA256SUMS.txt</span></pre>
         </div>
         <div class="card">
           <h3>Make it the handler</h3>

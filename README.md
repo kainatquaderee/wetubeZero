@@ -331,8 +331,30 @@ checkout.
 
 `.github/workflows/android.yml` runs lint, the unit tests, and both APK builds, then
 asserts the packaged manifest against the workflow's `WETUBE_VERSION_*` values, the
-16 KB page alignment and the signature before anything is uploaded. A `v*` tag publishes
-the signed APK to Releases. Nothing is published from this repo yet.
+16 KB page alignment and the signature before anything is uploaded.
+
+## Releases
+
+Pushing a `v*` tag is the whole release:
+
+```sh
+git tag v0.1.1 && git push origin v0.1.1
+```
+
+The `android` job builds and verifies both APKs; the `publish` job (the only job with
+`contents: write`) attaches `wetubeZero-<tag>.apk` and `SHA256SUMS.txt` to a GitHub
+Release, with the notes generated from the commits since the last tag.
+
+The release key is **not** in this repository. It lives in the repository secrets —
+`WETUBE_KEYSTORE_BASE64` (the PKCS#12 keystore, base64), `WETUBE_KEYSTORE_PASSWORD`,
+`WETUBE_KEY_ALIAS` and `WETUBE_KEY_PASSWORD` — where `Configure release signing` decodes
+it to `$RUNNER_TEMP` for the build and nothing else ever sees it. `publish` is gated on
+the `android` job reporting that signing material was present, so tagging a fork without
+the secrets skips the release instead of failing on a missing artifact.
+
+Android will not install an update signed with a different key, so the keystore is the
+one thing that must never be lost: back it up, and keep it out of git. A local command
+line signs with the same identity through `keystore.properties`.
 
 ---
 
