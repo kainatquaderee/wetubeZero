@@ -729,6 +729,354 @@ PAGES["web_PageEngine"] = [
     ),
 ]
 
+PAGES["web_PageEngine"] += [
+    page(
+        "tap(name) / tapQuery / tapCss — a real touch on the page's own control",
+        meta="web/WebEngine.kt — the page answers with a rect; the touch is dispatched along a finger's path",
+        h=1050,
+        nodes=[
+            node("s", "start", "tap(name)", 40, 40, w=240),
+            node("p1", "proc", 'tapQuery("target", quote(name))', 40, 150, w=360, h=60),
+            node(
+                "p2",
+                "proc",
+                'main.post { send("String((window.__wz &&\n'
+                "  window.__wz.cmd({cmd:'target',arg:<name>}))||'')\")\n"
+                '  { raw -> tapCss(raw.trim(\'"\', \' \')) } }',
+                40,
+                260,
+                w=560,
+                h=110,
+            ),
+            node("d1", "dec", "rect parses as x,y,cssWidth ?", 55, 420, w=330, h=120),
+            node("e0", "end", "false — nothing tapped", 500, 440, w=280),
+            node(
+                "p3",
+                "proc",
+                "scale = view.width / cssWidth\n"
+                "if (scale <= 0f || view.height <= 0) return false",
+                55,
+                590,
+                w=460,
+                h=70,
+            ),
+            node(
+                "p4",
+                "proc",
+                "ACTION_DOWN at (x*scale, y*scale)\n"
+                "ACTION_UP   at +50 ms\n"
+                "view.dispatchTouchEvent(...)",
+                55,
+                700,
+                w=460,
+                h=90,
+            ),
+            node("e1", "end", "true", 55, 840, w=140),
+            node(
+                "n1",
+                "note",
+                "A JavaScript .click() carries no user gesture, so\n"
+                "YouTube's handlers refuse it: a trusted tap on the\n"
+                "subscribe pill opens YouTube's own sheet, while\n"
+                ".click() does nothing at all.",
+                840,
+                150,
+                w=440,
+                h=140,
+            ),
+            node(
+                "n2",
+                "note",
+                "The page command 'target' hides nothing with\n"
+                "`display` — the rect must stay measurable even while\n"
+                "our own layer is the only thing on screen. Names:\n"
+                "subscribe, channel, like, dislike, share, more, and\n"
+                "the shorts-* variants.",
+                840,
+                330,
+                w=440,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "d1"),
+            edge("d1", "e0", "NO"),
+            edge("d1", "p3", "YES"),
+            edge("p3", "p4"),
+            edge("p4", "e1"),
+        ],
+    ),
+    page(
+        "touchPlayer(after) / tapCentre() — a touch with no control to aim at",
+        meta="web/WebEngine.kt — the activation tap, and the centre touch a parked Short needs",
+        h=1150,
+        nodes=[
+            node("s", "start", "touchPlayer(after)", 40, 40, w=300),
+            node(
+                "p1",
+                "proc",
+                "(function(){ tapGuardUntil = now + TAP_GUARD_MS;\n"
+                " p = #movie_player || video; if (!p) return null;\n"
+                " r = p.getBoundingClientRect(); if (!r.w||!r.h) return null;\n"
+                ' return "<cx>,<cy>,<innerWidth>" })()',
+                40,
+                150,
+                w=620,
+                h=120,
+            ),
+            node("d1", "dec", "tapCss(rect) ok ?", 55, 330, w=260, h=110),
+            node(
+                "p2",
+                "proc",
+                "main.postDelayed(after, TAP_SETTLE_MS)\n"
+                "// the page's own tap lands first, then we assert",
+                55,
+                480,
+                w=470,
+                h=80,
+            ),
+            node("e1", "end", "after() ran", 55, 610, w=200),
+            node("p3", "proc", "after()   // no rect: nothing to tap", 540, 340, w=340, h=70),
+            node(
+                "p4",
+                "proc",
+                "tapCentre()\n"
+                "// a parked Short has no rect: the touch goes to\n"
+                "// the middle of the window\n"
+                "ACTION_DOWN / ACTION_UP at view centre",
+                40,
+                760,
+                w=470,
+                h=140,
+            ),
+            node("e2", "end", "the carousel finishes its handover", 40, 950, w=340),
+            node(
+                "n1",
+                "note",
+                "The tap is spent by the page — YouTube's own player\n"
+                "toggles, and its pause landed a moment *after* our\n"
+                'play started, which read as "play does nothing".\n'
+                "So `after` runs once the page has finished with the\n"
+                "tap and asserts the state instead of racing it.",
+                720,
+                150,
+                w=440,
+                h=180,
+            ),
+            node(
+                "n2",
+                "note",
+                "The guard is armed in the same evaluation that reads\n"
+                "the rect, so it is already true when the tap lands. It\n"
+                'keeps the tap from being read as "expand the mini\n'
+                'player" when the player is the small box.',
+                720,
+                360,
+                w=440,
+                h=150,
+            ),
+            node(
+                "n3",
+                "note",
+                "tapCentre is the one touch a parked Short needs: it\n"
+                "only has to be real and land on the page, and the item\n"
+                "that fills the window is what is under it.",
+                720,
+                700,
+                w=440,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "p2", "YES"),
+            edge("d1", "p3", "NO"),
+            edge("p2", "e1"),
+            edge("s", "p4", "", dashed=True),
+            edge("p4", "e2"),
+        ],
+    ),
+    page(
+        "unstickShort(videoId) — one centre touch per parked Short",
+        meta="web/WebEngine.kt — the host's answer to a shorts-stall report",
+        h=860,
+        nodes=[
+            node("s", "start", "unstickShort(videoId)", 40, 40, w=340),
+            node("d1", "dec", "videoId != stallShortId ?", 55, 150, w=300, h=110),
+            node("p1", "proc", "stallShortId = videoId\nstallTappedAt = 0", 480, 150, w=320, h=70),
+            node(
+                "d2",
+                "dec",
+                "now - stallTappedAt <\nSHORTS_STALL_COOLDOWN_MS (3000) ?",
+                55,
+                330,
+                w=420,
+                h=130,
+            ),
+            node("e0", "end", "return — no second tap", 540, 350, w=300),
+            node("p2", "proc", "stallTappedAt = now\ntapCentre()", 55, 500, w=300, h=70),
+            node("e1", "end", "the Short's handover completes", 55, 620, w=340),
+            node(
+                "n1",
+                "note",
+                "The page goes on reporting while the player is parked,\n"
+                'and a second tap that landed after the first one\n'
+                'worked would be read as "pause the Short I just\n'
+                'started". The cooldown is per Short: the clock resets\n'
+                "when the id changes.",
+                600,
+                500,
+                w=440,
+                h=180,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "p1", "YES"),
+            edge("d1", "d2", "NO"),
+            edge("p1", "d2"),
+            edge("d2", "e0", "YES"),
+            edge("d2", "p2", "NO"),
+            edge("p2", "e1"),
+        ],
+    ),
+    page(
+        "applyKind(kind) — the document changed shape",
+        meta="web/WebEngine.kt — told once per change, never on a repeat tick",
+        h=900,
+        nodes=[
+            node("s", "start", "applyKind(kind)", 40, 40, w=280),
+            node("d1", "dec", "kind empty || kind == lastKind ?", 55, 150, w=360, h=120),
+            node("e0", "end", "return — only a change is news", 560, 170, w=340),
+            node("p1", "proc", "lastKind = kind", 55, 330, w=260, h=50),
+            node("d2", "dec", 'kind != "shorts" ?', 55, 430, w=280, h=110),
+            node(
+                "p2",
+                "proc",
+                '_short.value = null\nstallShortId = ""; stallTappedAt = 0',
+                520,
+                430,
+                w=340,
+                h=80,
+            ),
+            node("d3", "dec", 'kind != "channel" ?', 55, 610, w=280, h=110),
+            node("p3", "proc", "_channel.value = null", 520, 610, w=280, h=60),
+            node(
+                "p4",
+                "proc",
+                "_events.tryEmit(PageEvent.Kind(kind))",
+                55,
+                780,
+                w=380,
+                h=60,
+            ),
+            node("e1", "end", "the host re-costumes", 55, 880, w=250),
+            node(
+                "n1",
+                "note",
+                "The state tick repeats the kind every second, and a\n"
+                "host that navigated on each one would fight itself.\n"
+                "The two page-scoped panels (the Short, the channel)\n"
+                "belong to the page that reported them; nothing else\n"
+                "may keep drawing them.",
+                700,
+                150,
+                w=440,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e0", "YES"),
+            edge("d1", "p1", "NO"),
+            edge("p1", "d2"),
+            edge("d2", "p2", "YES"),
+            edge("d2", "d3", "NO"),
+            edge("p2", "d3"),
+            edge("d3", "p3", "YES"),
+            edge("d3", "p4", "NO"),
+            edge("p3", "p4"),
+            edge("p4", "e1"),
+        ],
+    ),
+    page(
+        "openVideo(id) — the rail hop, host side",
+        meta="web/WebEngine.kt — the page makes the hop, the host remembers the id to tap play",
+        h=1020,
+        nodes=[
+            node("s", "start", "openVideo(id)", 40, 40, w=260),
+            node(
+                "p1",
+                "proc",
+                "pendingPlayId = id\npendingPlayUntil = now + AUTOPLAY_MS",
+                40,
+                150,
+                w=420,
+                h=70,
+            ),
+            node("d1", "dec", "ready ?", 55, 280, w=180, h=110),
+            node(
+                "p2",
+                "proc",
+                "load(watchUrl(id))\n"
+                "// nothing to hop through yet; the host loads it\n"
+                "// directly, which is the old behaviour",
+                480,
+                280,
+                w=420,
+                h=90,
+            ),
+            node(
+                "p3",
+                "proc",
+                'cmdText("open", id)\n'
+                "// the page clicks its own rail link and the\n"
+                "// document, its router and its <video> survive",
+                55,
+                460,
+                w=480,
+                h=90,
+            ),
+            node("e1", "end", "the rail jumps without a YouTube boot", 55, 610, w=380),
+            node("e2", "end", "fresh document loads", 480, 420, w=260),
+            node(
+                "n1",
+                "note",
+                "Before the page is up there is nothing to hop through,\n"
+                "and queueing the command would make the caller's video\n"
+                "wait for a home page it does not want.",
+                640,
+                610,
+                w=440,
+                h=150,
+            ),
+            node(
+                "n2",
+                "note",
+                "pendingPlayId is the handshake: a programmatic\n"
+                "anchor.click() is a real SPA nav but does NOT\n"
+                "autoplay, so the host taps the player itself once the\n"
+                "page reports the new video (requestPlay).",
+                640,
+                790,
+                w=440,
+                h=160,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "p2", "NO"),
+            edge("d1", "p3", "YES"),
+            edge("p3", "e1"),
+            edge("p2", "e2"),
+        ],
+    ),
+]
+
 # ----------------------------------------------------------------- bridge
 
 PAGES["web_WebBridge"] = [
@@ -1863,12 +2211,16 @@ PAGES["assets_wetubezero"] = [
                 "p5",
                 "proc",
                 "setQuality(height)\n"
-                "  setPlaybackQualityRange(height, height)\n"
-                "  else setPlaybackQuality(height)   // a WebView with only the older API",
+                "  height 0 -> 'auto'   // the user's Auto\n"
+                "  else: match height against getAvailableQualityData()'s\n"
+                "        qualityLabel, take its quality ('tiny'|'small'|'medium'|\n"
+                "        'large'|'hd720' …); no such level -> leave the video alone\n"
+                "  setPlaybackQualityRange(level, level)\n"
+                "  else setPlaybackQuality(level)   // a WebView with only the older API",
                 620,
                 600,
-                w=520,
-                h=100,
+                w=580,
+                h=170,
             ),
             node(
                 "n1",
@@ -1887,11 +2239,14 @@ PAGES["assets_wetubezero"] = [
                 "n2",
                 "note",
                 "setCaptions() reads the control's current state before clicking it,\n"
-                "so re-applying the same setting never toggles captions off.",
+                "so re-applying the same setting never toggles captions off.\n"
+                "setQuality() has to name a level, not a height: the API accepts\n"
+                "'tiny'/'small'/'medium'/'large'/'hd720' and the set depends on the\n"
+                "video, so the height is resolved against the levels on offer.",
                 1180,
                 380,
                 w=440,
-                h=110,
+                h=170,
             ),
         ],
         edges=[
@@ -2089,6 +2444,7 @@ PAGES["assets_wetubezero"] = [
                 "sponsor   state.sponsorSegments = arg; lastSegmentIdx = -1\n"
                 "dislikes  injectDislike(arg)\n"
                 "related   postRelated()\n"
+                "open      openVideo(String(arg || ''))    -> 'spa' | 'load' | 'none'\n"
                 "comments  comments(String(arg || 'open'))\n"
                 "recordStart / recordStop / recordPull   the recorder half (own pages)\n"
                 "navigate  location.href = String(arg);  back / forward / reload\n"
@@ -2308,6 +2664,28 @@ PAGES["assets_wetubezero"] = [
                 h=120,
             ),
             node(
+                "d4",
+                "dec",
+                "v && state.speed && state.speed !== 1 && !v.ended &&\n"
+                "v.playbackRate !== state.speed &&\n"
+                "!(p && p.classList.contains('ad-showing')) ?",
+                620,
+                960,
+                w=420,
+                h=150,
+            ),
+            node(
+                "p7",
+                "proc",
+                "setSpeed(state.speed)\n"
+                "// YouTube's player dropped back to 1x under the running video;\n"
+                "// the chosen speed is a setting, so it is re-asserted",
+                600,
+                1150,
+                w=460,
+                h=110,
+            ),
+            node(
                 "d3",
                 "dec",
                 "rec && !rec.stopping &&\n(!v || v.ended || rec.videoId !== id) ?",
@@ -2363,6 +2741,18 @@ PAGES["assets_wetubezero"] = [
                 w=460,
                 h=120,
             ),
+            node(
+                "n3",
+                "note",
+                "YouTube's own player drops back to 1x when it swaps the media source\n"
+                "under a running video, and nothing else notices. setSpeed keeps\n"
+                "state.speed in step, so this neither fights the hold-for-2x press\n"
+                "(which sets both) nor touches 1x and adverts.",
+                1080,
+                600,
+                w=460,
+                h=150,
+            ),
         ],
         edges=[
             edge("s", "p1"),
@@ -2373,7 +2763,10 @@ PAGES["assets_wetubezero"] = [
             edge("d2", "p3", "NO"),
             edge("d2", "p4", "YES — a short"),
             edge("p3", "p4"),
-            edge("p4", "d3"),
+            edge("p4", "d4"),
+            edge("d4", "p7", "YES — the speed drifted"),
+            edge("d4", "d3", "NO"),
+            edge("p7", "d3"),
             edge("d3", "p5", "YES"),
             edge("d3", "p6", "NO"),
             edge("p5", "p6"),
@@ -2717,6 +3110,480 @@ PAGES["assets_wetubezero"] = [
             edge("p1", "p2"),
             edge("p2", "p3"),
             edge("p3", "e4"),
+        ],
+    ),
+    page(
+        "pageKind() / shortsParked() — what this document is",
+        meta="app/src/main/assets/wetubezero.js — the kind the host routes on, and the parked-Short geometry",
+        h=980,
+        nodes=[
+            node("s", "start", "pageKind()", 40, 40, w=240),
+            node("d1", "dec", "shortsId() ?", 55, 160, w=240, h=110),
+            node("p1", "proc", "'shorts'", 500, 140, w=190, h=50),
+            node("d2", "dec", "/^\\/watch/.test(location.pathname) ?", 55, 320, w=300, h=120),
+            node("p2", "proc", "'watch'", 500, 300, w=190, h=50),
+            node("d3", "dec", "isChannelPage() ?", 55, 480, w=240, h=110),
+            node("p3", "proc", "'channel'", 500, 460, w=190, h=50),
+            node("p4", "proc", "'browse'", 500, 560, w=190, h=50),
+            node("e1", "end", "one of four kinds", 500, 660, w=230),
+            node(
+                "p5",
+                "proc",
+                "shortsParked()\n"
+                "  not a Short -> false\n"
+                "  getPlayerState() == 1 (playing) -> false\n"
+                "  no <video> -> false\n"
+                "  r = v.getBoundingClientRect()\n"
+                "  r.bottom < 120 || r.top > innerHeight - 120",
+                40,
+                680,
+                w=430,
+                h=150,
+            ),
+            node("e2", "end", "parked?", 40, 870, w=160),
+            node(
+                "n1",
+                "note",
+                "The host cannot tell from the video id alone: a\n"
+                "channel page has no `v=`, and the id is sticky, so a\n"
+                "watch screen used to stay on top of a channel the\n"
+                "user had navigated to. This is the signal that takes\n"
+                "it down.",
+                900,
+                140,
+                w=430,
+                h=150,
+            ),
+            node(
+                "n2",
+                "note",
+                "A swipe slides the Short carousel and moves the URL,\n"
+                "but the handover only finishes while the document has\n"
+                "a fresh gesture of its own: past that the player is\n"
+                "left off the viewport and the item filling the window\n"
+                "shows a still frame. There is no element to aim at\n"
+                "while parked, which is why the host, not this side,\n"
+                "makes the touch.",
+                900,
+                340,
+                w=430,
+                h=190,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "p1", "YES"),
+            edge("d1", "d2", "NO"),
+            edge("d2", "p2", "YES"),
+            edge("d2", "d3", "NO"),
+            edge("d3", "p3", "YES"),
+            edge("d3", "p4", "NO"),
+            edge("p1", "e1"),
+            edge("p2", "e1"),
+            edge("p3", "e1"),
+            edge("p4", "e1"),
+            edge("s", "p5", "", dashed=True),
+            edge("p5", "e2"),
+        ],
+    ),
+    page(
+        "shortsInfo() — the native Short screen's model",
+        meta="app/src/main/assets/wetubezero.js — title, channel, avatar and subscribe, out of the reel bar",
+        h=700,
+        nodes=[
+            node("s", "start", "shortsInfo()", 40, 40, w=240),
+            node("d1", "dec", "shortsId() ?", 55, 150, w=240, h=110),
+            node("e1", "end", "null — not a Short", 480, 160, w=250),
+            node(
+                "p1",
+                "proc",
+                "bar   = yt-reel-channel-bar-view-model\n"
+                "title = yt-shorts-video-title-view-model\n"
+                "label = bar's attributed string / span\n"
+                "img   = bar's img[src]",
+                55,
+                310,
+                w=430,
+                h=110,
+            ),
+            node(
+                "p2",
+                "proc",
+                "return { videoId: shortsId(), title,\n"
+                "  channel, avatar, subscribed: subscribedState() }",
+                55,
+                460,
+                w=430,
+                h=90,
+            ),
+            node("e2", "end", "The native Short chrome", 55, 590, w=280),
+            node(
+                "n1",
+                "note",
+                "The reel channel bar is the Short's whole identity:\n"
+                "there is no watch metadata to read and no #owner\n"
+                "block on a Short.",
+                560,
+                310,
+                w=420,
+                h=110,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e1", "NO"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "p2"),
+            edge("p2", "e2"),
+        ],
+    ),
+    page(
+        "reportStall() — the parked-Short signal",
+        meta="app/src/main/assets/wetubezero.js — tells the host when a Short is parked, so it can supply the touch",
+        h=780,
+        nodes=[
+            node("s", "start", "reportStall()   // every 1 s tick, only on a Short", 40, 40, w=460),
+            node("d1", "dec", "shortsId() && shortsParked() ?", 55, 150, w=380, h=120),
+            node("e1", "end", "nothing to report", 540, 170, w=240),
+            node(
+                "d2",
+                "dec",
+                "same id && now - stallAt < STALL_REPORT_MS ?",
+                55,
+                330,
+                w=400,
+                h=130,
+            ),
+            node("e2", "end", "Too soon — stay quiet", 540, 350, w=250),
+            node(
+                "p1",
+                "proc",
+                "stallId = id; stallAt = now\n"
+                "post({ type: 'shorts-stall', videoId: id })",
+                55,
+                510,
+                w=420,
+                h=80,
+            ),
+            node("e3", "end", "Host sends one centre touch", 55, 640, w=320),
+            node(
+                "n1",
+                "note",
+                "Reported again while it lasts, because the first touch\n"
+                "may have landed a moment too early. The host is what\n"
+                "keeps that from being a tap a second\n"
+                "(SHORTS_STALL_COOLDOWN_MS).",
+                540,
+                520,
+                w=420,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e1", "NO"),
+            edge("d1", "d2", "YES"),
+            edge("d2", "e2", "YES"),
+            edge("d2", "p1", "NO"),
+            edge("p1", "e3"),
+        ],
+    ),
+    page(
+        "TARGETS / rectOf / aimedAt / unborrow — a control reached by a real touch",
+        meta="app/src/main/assets/wetubezero.js — the page answers with a control's centre; the host dispatches the touch",
+        h=1300,
+        nodes=[
+            node("s", "start", "targetRect(name)", 40, 40, w=300),
+            node("d1", "dec", "TARGETS[name] ?", 55, 150, w=260, h=110),
+            node("e0", "end", "'' — unknown name", 500, 170, w=260),
+            node("p1", "proc", "aimedAt(pick())", 55, 300, w=240, h=60),
+            node(
+                "d2",
+                "dec",
+                "elementFromPoint(centre)\n  is el or inside el ?",
+                55,
+                400,
+                w=340,
+                h=130,
+            ),
+            node(
+                "p2",
+                "proc",
+                "rectOf(el)\n'<cx>,<cy>,<innerWidth>'  or ''",
+                500,
+                410,
+                w=330,
+                h=80,
+            ),
+            node(
+                "p3",
+                "proc",
+                "unborrow()          // put any earlier one back\n"
+                "host = div#__wz_borrow  fixed, 120px tall,\n"
+                "  opacity:0 (invisible but hit-testable),\n"
+                "  pointer-events:none, z-index high\n"
+                "borrowed = { el, parent, next }\n"
+                "el.style.pointerEvents = 'auto'\n"
+                "host.appendChild(el); body.appendChild(host)",
+                55,
+                570,
+                w=560,
+                h=170,
+            ),
+            node("d3", "dec", "rectOf(el) empty ?", 55, 780, w=280, h=110),
+            node("p4", "proc", "unborrow()  -> ''", 500, 800, w=250, h=60),
+            node(
+                "p5",
+                "proc",
+                "borrowTimer = setTimeout(unborrow, 1500)\n"
+                "return the rect",
+                55,
+                930,
+                w=400,
+                h=70,
+            ),
+            node("e1", "end", "Host taps the centre for real", 55, 1050, w=320),
+            node(
+                "g1",
+                "group",
+                "TARGETS\n"
+                "channel          channelBar()\n"
+                "subscribe        subscribeButton()\n"
+                "like/dislike/share/more   actionButtons()\n"
+                "shorts-channel   reel channel bar's <a>\n"
+                "shorts-subscribe reel subscribe / subscribeButton\n"
+                "shorts-comments  reel action bar's Comments button",
+                640,
+                570,
+                w=470,
+                h=190,
+            ),
+            node(
+                "n1",
+                "note",
+                "A JavaScript .click() is not a user gesture, so\n"
+                "YouTube's handlers refuse it. The measured rect\n"
+                "travels back and the host dispatches a real touch\n"
+                "through the WebView.",
+                640,
+                140,
+                w=460,
+                h=130,
+            ),
+            node(
+                "n2",
+                "note",
+                "Our layer stands where YouTube's controls live, so a\n"
+                "tap at the control's real position lands on what is\n"
+                "painted over it. The control is moved into the\n"
+                "invisible host for the second it takes to aim and\n"
+                "tap, then put back untouched — that is the borrow.\n"
+                "Everything is hidden with `visibility`, never\n"
+                "`display`, so the rects stay measurable.",
+                640,
+                300,
+                w=460,
+                h=210,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e0", "NO"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "d2"),
+            edge("d2", "p2", "YES — reachable"),
+            edge("d2", "p3", "NO — covered or hidden"),
+            edge("p3", "d3"),
+            edge("d3", "p4", "YES"),
+            edge("d3", "p5", "NO"),
+            edge("p5", "e1"),
+            edge("p2", "e1"),
+            edge("s", "g1", "", dashed=True),
+        ],
+    ),
+    page(
+        "headerModel() / dig() / channelPageInfo() — the channel header",
+        meta="app/src/main/assets/wetubezero.js — the DOM header, then ytInitialData for whatever the DOM hid",
+        h=1200,
+        nodes=[
+            node("s", "start", "channelPageInfo()", 40, 40, w=300),
+            node("d1", "dec", "isChannelPage() ?", 55, 150, w=280, h=110),
+            node("e0", "end", "null", 500, 170, w=140),
+            node(
+                "p1",
+                "proc",
+                "root = yt-page-header-renderer | portal | document\n"
+                "name = h1 aria-label / text, strip ', verified'\n"
+                "leaves = root's span/h2/h3 with no children, deduped;\n"
+                "  first '@...' -> handle, '...videos' -> videos,\n"
+                "  '...subscribers' -> subscribers\n"
+                "no handle -> a[href^=\"/@\"]\n"
+                "avatar = yt-avatar-shape img | img[src*=yt3]",
+                55,
+                300,
+                w=560,
+                h=180,
+            ),
+            node(
+                "p2",
+                "proc",
+                "m = headerModel()\n"
+                "// ytInitialData.header.pageHeaderRenderer\n"
+                "//   .content.pageHeaderViewModel",
+                55,
+                520,
+                w=430,
+                h=90,
+            ),
+            node("d2", "dec", "m present ?", 55, 650, w=240, h=110),
+            node(
+                "p3",
+                "proc",
+                "dig(m, ...) for whatever the DOM missed:\n"
+                " title.dynamicTextViewModel.text.content\n"
+                " metadata.contentMetadataViewModel.metadataRows\n"
+                "   -> parts[].text.content  (handle/videos/subs)\n"
+                " image.decoratedAvatarViewModel.avatar.\n"
+                "   avatarViewModel.image.sources  (last = sharpest)",
+                55,
+                800,
+                w=560,
+                h=180,
+            ),
+            node(
+                "p4",
+                "proc",
+                "return { name, handle, subscribers, videos,\n"
+                "  avatar, subscribed: subscribedState() }",
+                520,
+                700,
+                w=460,
+                h=90,
+            ),
+            node("e1", "end", "The native channel header", 55, 1030, w=300),
+            node(
+                "n1",
+                "note",
+                "The DOM header is not always complete: the avatar\n"
+                "<img> is filled in by the page's lazy loader, and\n"
+                "wz-channel hides it, which leaves an empty src\n"
+                "forever. The data model has the same URL from the\n"
+                "start, so it is the fallback for every field the\n"
+                "DOM did not give.",
+                880,
+                150,
+                w=430,
+                h=170,
+            ),
+            node(
+                "n2",
+                "note",
+                "dig(o, ...) walks nested keys without a try/catch at\n"
+                "every step — the header model is deep and every\n"
+                "level is optional, depending on the shape of the\n"
+                "channel page.",
+                880,
+                360,
+                w=430,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e0", "NO"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "p2"),
+            edge("p2", "d2"),
+            edge("d2", "p3", "YES"),
+            edge("d2", "p4", "NO"),
+            edge("p3", "p4"),
+            edge("p4", "e1"),
+        ],
+    ),
+    page(
+        "openVideo(id) — the rail hop, page side",
+        meta="app/src/main/assets/wetubezero.js — click the rail's own link so the document and its <video> survive",
+        h=1000,
+        nodes=[
+            node("s", "start", "openVideo(id)", 40, 40, w=260),
+            node("d1", "dec", "!id ?", 55, 150, w=180, h=110),
+            node("e0", "end", "'none'", 420, 170, w=140),
+            node("d2", "dec", "!currentVideoId() || shortsId() ?", 55, 320, w=350, h=120),
+            node(
+                "p1",
+                "proc",
+                "location.href = '/watch?v=' + encodeURIComponent(id)\n"
+                "return 'load'",
+                500,
+                330,
+                w=430,
+                h=80,
+            ),
+            node(
+                "p2",
+                "proc",
+                "host = ytm-single-column-watch-next-results-renderer\n"
+                "  | ytm-item-section-renderer\n"
+                "links = host's a[href*=\"/watch?v=\"]\n"
+                "keep only ?v=<id>; prefer a link with a real box",
+                55,
+                490,
+                w=520,
+                h=100,
+            ),
+            node("d3", "dec", "pick ?", 55, 630, w=200, h=110),
+            node("p3", "proc", "pick.click()\nreturn 'spa'", 500, 630, w=260, h=70),
+            node(
+                "p4",
+                "proc",
+                "location.href = '/watch?v=' + encodeURIComponent(id)\n"
+                "return 'load'",
+                500,
+                740,
+                w=430,
+                h=80,
+            ),
+            node("e1", "end", "the document survived, or a fresh load", 55, 790, w=420),
+            node(
+                "n1",
+                "note",
+                "A synthetic click is untrusted, which is exactly right\n"
+                "here: Chrome gates *activation* on a real gesture (the\n"
+                "POST behind a like or a subscribe), but an anchor's\n"
+                "own navigation handler has no such check. Playback is\n"
+                "a separate problem — the host remembers the id and\n"
+                "taps the player itself once the page reports the new\n"
+                "video.",
+                640,
+                140,
+                w=460,
+                h=190,
+            ),
+            node(
+                "n2",
+                "note",
+                "Only a watch document has a player worth keeping and a\n"
+                "rail to hop through. Everywhere else — a cold start on\n"
+                "Home, a Shorts feed, a channel page — the document is\n"
+                "navigated outright.",
+                640,
+                360,
+                w=460,
+                h=150,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e0", "YES"),
+            edge("d1", "d2", "NO"),
+            edge("d2", "p1", "YES"),
+            edge("d2", "p2", "NO"),
+            edge("p2", "d3"),
+            edge("d3", "p3", "YES"),
+            edge("d3", "p4", "NO"),
+            edge("p3", "e1"),
+            edge("p4", "e1"),
+            edge("p1", "e1"),
         ],
     ),
 ]

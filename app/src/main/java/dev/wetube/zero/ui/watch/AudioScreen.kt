@@ -18,9 +18,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -97,12 +97,20 @@ fun AudioScreen(
             Modifier.fillMaxWidth().height(56.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onClose) {
-                Icon(Icons.Filled.GraphicEq, contentDescription = "Show video", tint = ZeroPalette.Text)
+            IconButton(onClick = onMinimise) {
+                Icon(
+                    Icons.Filled.PictureInPictureAlt,
+                    contentDescription = "Minimise",
+                    tint = ZeroPalette.Muted,
+                )
             }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = onMinimise) {
-                Icon(Icons.Filled.Close, contentDescription = "Close", tint = ZeroPalette.Muted)
+            IconButton(onClick = onClose) {
+                Icon(
+                    Icons.Filled.Close,
+                    contentDescription = "Close",
+                    tint = ZeroPalette.Text,
+                )
             }
         }
 

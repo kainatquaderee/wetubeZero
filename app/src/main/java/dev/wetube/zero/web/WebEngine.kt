@@ -55,10 +55,36 @@ import java.util.ArrayDeque
 /** Which costume the single page is wearing. */
 enum class PageMode { BROWSE, WATCH, MINI, AUDIO }
 
+/**
+ * Who owns the video, as the watch page's own channel bar describes them.
+ *
+ * The panel used to show no channel at all: the selectors it looked for
+ * (`#owner #channel-name a`) are legacy desktop markup the mobile watch page no
+ * longer ships. Everything here now comes from the one control the page still
+ * renders — `yt-channel-bar-header-view-model`, whose `aria-label` reads
+ * "<channel> <N> subscribers" — plus its avatar image.
+ */
+data class Owner(
+    val name: String = "",
+    val subscribers: String = "",
+    val avatar: String = "",
+    val subscribed: Boolean = false,
+)
+
+/** The watch page's own like / dislike state, mirrored into our transport. */
+data class LikeState(
+    val likes: Long = 0L,
+    val liked: Boolean = false,
+    val disliked: Boolean = false,
+)
+
 data class PlayerState(
     val videoId: String = "",
     val title: String = "",
     val channel: String = "",
+    val kind: String = "",
+    val owner: Owner? = null,
+    val likes: LikeState = LikeState(),
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val playing: Boolean = false,
@@ -70,6 +96,33 @@ data class PlayerState(
 ) {
     val hasVideo: Boolean get() = videoId.isNotEmpty()
 }
+
+/**
+ * The channel page's header, as the page's own `yt-page-header-renderer` holds
+ * it.
+ *
+ * The host draws this instead of the page's header, so everything the native
+ * screen needs travels here: who the channel is and what it says about itself.
+ * Its tab row is left alone — see `wz-channel` in the page script; it is already
+ * a working control, so it is recoloured rather than rebuilt.
+ */
+data class ChannelInfo(
+    val name: String = "",
+    val handle: String = "",
+    val subscribers: String = "",
+    val videos: String = "",
+    val avatar: String = "",
+    val subscribed: Boolean = false,
+)
+
+/** The one short on screen, from the page's own reel overlay. */
+data class ShortInfo(
+    val videoId: String = "",
+    val title: String = "",
+    val channel: String = "",
+    val avatar: String = "",
+    val subscribed: Boolean = false,
+)
 
 /**
  * One row of the watch page's own recommendation rail, drawn natively below the
@@ -96,6 +149,15 @@ sealed interface PageEvent {
         val shorts: Boolean = false,
     ) : PageEvent
     data class Skipped(val category: String) : PageEvent
+    /**
+     * The document is now one of our other screens — a channel, the feed, a
+     * search — so the watch screen must come down.
+     *
+     * The video id cannot say this: it is sticky, so a channel page reports the
+     * last video's id and the native watch overlay used to stay on top of the
+     * channel the user had opened.
+     */
+    data class Kind(val kind: String) : PageEvent
     /** The page's own comment sheet was dismissed — the host gets its watch screen back. */
     data object CommentsClosed : PageEvent
     /** The mini box was tapped — the host gives the video its screen back. */
@@ -154,6 +216,12 @@ class WebEngine(
     private val _dislikes = MutableStateFlow(0L)
     val dislikes: StateFlow<Long> = _dislikes.asStateFlow()
 
+    private val _channel = MutableStateFlow<ChannelInfo?>(null)
+    val channelPage: StateFlow<ChannelInfo?> = _channel.asStateFlow()
+
+    private val _short = MutableStateFlow<ShortInfo?>(null)
+    val short: StateFlow<ShortInfo?> = _short.asStateFlow()
+
     private val _events = MutableSharedFlow<PageEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<PageEvent> = _events
 
@@ -165,6 +233,22 @@ class WebEngine(
 
     private var ready = false
     private var lastVideoId = ""
+    /** The last page kind the document reported, so only a change is an event. */
+    private var lastKind = ""
+    /**
+     * The Short the last stall tap was spent on, and when it was spent.
+     *
+     * YouTube finishes a Shorts handover — the swipe slides the items and moves
+     * the viewport onto the next one — only while the document has a *fresh*
+     * gesture to its name. The gesture expires after a few seconds, so a swipe
+     * made later on leaves the player parked at `x:-9999` with nothing on
+     * screen: the first Short plays, the next one is black until it is touched.
+     * The page reports each parked Short; this is what stops the answer being a
+     * tap a second, since a tap landing after the first one worked would pause
+     * the Short it just started.
+     */
+    private var stallShortId = ""
+    private var stallTappedAt = 0L
     private var sponsorJob: Job? = null
     private val pending = ArrayDeque<Pair<String, String>>()
 
@@ -346,11 +430,25 @@ class WebEngine(
      * left sitting on a poster with Chrome refusing the play. The request is
      * remembered here and served as soon as the page reports the video, through
      * the same touch-gated [requestPlay] every other press uses.
+     *
+     * The page is asked to make the hop rather than the host: it holds a link to
+     * every row the rail shows, and clicking one is an in-page navigation, so the
+     * document and its `<video>` survive and the video opens immediately instead
+     * of after a full YouTube boot. The page navigates the document itself when
+     * it has no such link — a cold start, a link from another app — which is the
+     * behaviour this used to have unconditionally.
      */
     fun openVideo(id: String) {
         pendingPlayId = id
         pendingPlayUntil = SystemClock.elapsedRealtime() + AUTOPLAY_MS
-        load(watchUrl(id))
+        // Before the page is up there is nothing to hop through, and queueing
+        // the command would make the caller's video wait for a home page it does
+        // not want. The host loads it directly, which is the old behaviour.
+        if (!ready) {
+            load(watchUrl(id))
+            return
+        }
+        cmdText("open", id)
     }
 
     fun reload() = cmd("reload")
@@ -695,28 +793,82 @@ class WebEngine(
             "if(!p)return null;var r=p.getBoundingClientRect();if(!r.width||!r.height)return null;" +
             "return Math.round(r.left+r.width/2)+','+Math.round(r.top+r.height/2)+','+window.innerWidth})()"
         send(js) { raw ->
-            val parts = raw.trim('"', ' ').split(',')
-            val x = parts.getOrNull(0)?.toFloatOrNull()
-            val y = parts.getOrNull(1)?.toFloatOrNull()
-            val cssWidth = parts.getOrNull(2)?.toFloatOrNull()
-            val scale = if (cssWidth != null && cssWidth > 0f) view.width / cssWidth else 0f
-            if (x == null || y == null || scale <= 0f || view.height <= 0) {
+            if (!tapCss(raw.trim('"', ' '))) {
                 after()
                 return@send
-            }
-            val down = SystemClock.uptimeMillis()
-            for ((action, at) in listOf(
-                MotionEvent.ACTION_DOWN to down,
-                MotionEvent.ACTION_UP to down + 50L,
-            )) {
-                val event = MotionEvent.obtain(down, at, action, x * scale, y * scale, 0)
-                view.dispatchTouchEvent(event)
-                event.recycle()
             }
             // The page's own tap handler runs after its touch ends, so the
             // command waits it out rather than trading toggles with it.
             main.postDelayed(after, TAP_SETTLE_MS)
         }
+    }
+
+    /**
+     * A real touch on the middle of the window, for a page with no rect to aim
+     * at.
+     *
+     * A stalled Short is exactly that: YouTube's carousel parks its player off
+     * the viewport while the handover is unfinished, so `getBoundingClientRect`
+     * answers nothing a tap could land on. The touch only has to be real and
+     * land on the page — the carousel does the rest, and the item that fills the
+     * window is what is under this point.
+     */
+    private fun tapCentre() {
+        val w = view.width.toFloat()
+        val h = view.height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        val down = SystemClock.uptimeMillis()
+        for ((action, at) in listOf(
+            MotionEvent.ACTION_DOWN to down,
+            MotionEvent.ACTION_UP to down + 50L,
+        )) {
+            val event = MotionEvent.obtain(down, at, action, w / 2f, h / 2f, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+    }
+
+    /**
+     * A real touch, through the WebView, onto one of the page's own controls.
+     *
+     * A JavaScript `.click()` carries no user gesture, so YouTube's handlers
+     * refuse it: a trusted tap on the subscribe pill opens YouTube's own sheet,
+     * while `.click()` does nothing at all. The page therefore answers with the
+     * control's centre (`target`), and the touch is dispatched here along the
+     * exact path a finger takes.
+     *
+     * `subscribe`, `channel`, `like`, `dislike`, `share`, `more`, and the
+     * `shorts-*` variants of those, are the names the page knows.
+     */
+    fun tap(name: String) {
+        tapQuery("target", quote(name))
+    }
+
+    private fun tapQuery(name: String, argJson: String) {
+        main.post {
+            val js = "String((window.__wz&&window.__wz.cmd(${payload(name, argJson)}))||'')"
+            send(js) { raw -> tapCss(raw.trim('"', ' ')) }
+        }
+    }
+
+    /** "<x>,<y>,<cssWidth>" in CSS px → a real tap, scaled into view px. */
+    private fun tapCss(rect: String): Boolean {
+        val parts = rect.split(',')
+        val x = parts.getOrNull(0)?.toFloatOrNull() ?: return false
+        val y = parts.getOrNull(1)?.toFloatOrNull() ?: return false
+        val cssWidth = parts.getOrNull(2)?.toFloatOrNull() ?: return false
+        val scale = if (cssWidth > 0f) view.width / cssWidth else 0f
+        if (scale <= 0f || view.height <= 0) return false
+        val down = SystemClock.uptimeMillis()
+        for ((action, at) in listOf(
+            MotionEvent.ACTION_DOWN to down,
+            MotionEvent.ACTION_UP to down + 50L,
+        )) {
+            val event = MotionEvent.obtain(down, at, action, x * scale, y * scale, 0)
+            view.dispatchTouchEvent(event)
+            event.recycle()
+        }
+        return true
     }
 
     private fun send(js: String, onResult: ((String) -> Unit)?) {
@@ -777,7 +929,10 @@ class WebEngine(
         if (o.optInt("top", 0) != 1) return
         when (o.optString("type")) {
             "ready" -> onReady()
-            "state" -> applyState(o)
+            "state" -> {
+                applyState(o)
+                applyKind(o.optString("kind"))
+            }
             "video" -> onVideo(
                 o.optString("videoId"),
                 o.optString("title"),
@@ -785,6 +940,11 @@ class WebEngine(
                 o.optBoolean("shorts"),
             )
             "related" -> applyRelated(o)
+            "channel" -> _channel.value = parseChannel(o.optJSONObject("info"))
+            "short" -> _short.value = parseShort(o.optJSONObject("info"))
+            // A Short whose carousel has not handed the player over. It is
+            // reported while it lasts, so the answer is throttled inside.
+            "shorts-stall" -> unstickShort(o.optString("videoId"))
             "comments-closed" -> _events.tryEmit(PageEvent.CommentsClosed)
             "expand" -> _events.tryEmit(PageEvent.Expand)
             // The recorder's answers: one per `recordPull`, consumed by the
@@ -803,9 +963,30 @@ class WebEngine(
         }
     }
 
+    /**
+     * Gives a parked Short the touch its handover is waiting for.
+     *
+     * At most one per Short per [SHORTS_STALL_COOLDOWN_MS]: the page goes on
+     * reporting while the player is parked, and a second tap that lands after
+     * the first one worked would be read as "pause the Short I just started".
+     */
+    private fun unstickShort(videoId: String) {
+        val now = SystemClock.uptimeMillis()
+        if (videoId != stallShortId) {
+            stallShortId = videoId
+            stallTappedAt = 0L
+        }
+        if (now - stallTappedAt < SHORTS_STALL_COOLDOWN_MS) return
+        stallTappedAt = now
+        tapCentre()
+    }
+
     private fun onReady() {
         ready = true
         allowAutoplay()
+        // A fresh document has had no stall dealt with yet.
+        stallShortId = ""
+        stallTappedAt = 0L
         // `ready` comes once per document, from the top frame, so it is also the
         // news that the page which owned a running recording is gone — a reload,
         // or a full load the app asked for when a related video was tapped. The
@@ -851,6 +1032,9 @@ class WebEngine(
             videoId = o.optString("videoId"),
             title = o.optString("title"),
             channel = o.optString("channel"),
+            kind = o.optString("kind"),
+            owner = parseOwner(o.optJSONObject("owner")),
+            likes = parseLikes(o.optJSONObject("likes")),
             positionMs = (o.optDouble("time", 0.0) * 1000.0).toLong(),
             durationMs = (o.optDouble("duration", 0.0) * 1000.0).toLong(),
             playing = !o.optBoolean("paused", true),
@@ -879,6 +1063,70 @@ class WebEngine(
         startResumedTrack(page)
         startPendingPlay(page)
         publishNow()
+    }
+
+    /**
+     * The document changed shape, so the host is told once.
+     *
+     * Only a change is news: the state tick repeats the kind every second, and a
+     * host that navigated on each one would fight itself.
+     */
+    private fun applyKind(kind: String) {
+        if (kind.isEmpty() || kind == lastKind) return
+        lastKind = kind
+        // The two page-scoped panels belong to the page that reported them;
+        // nothing else may keep drawing them.
+        if (kind != "shorts") {
+            _short.value = null
+            stallShortId = ""
+            stallTappedAt = 0L
+        }
+        if (kind != "channel") _channel.value = null
+        _events.tryEmit(PageEvent.Kind(kind))
+    }
+
+    private fun parseOwner(o: JSONObject?): Owner? {
+        if (o == null) return null
+        val name = o.optString("name")
+        if (name.isEmpty() && o.optString("avatar").isEmpty()) return null
+        return Owner(
+            name = name,
+            subscribers = o.optString("subscribers"),
+            avatar = o.optString("avatar"),
+            subscribed = o.optBoolean("subscribed"),
+        )
+    }
+
+    private fun parseLikes(o: JSONObject?): LikeState {
+        if (o == null) return LikeState()
+        return LikeState(
+            likes = o.optLong("likes"),
+            liked = o.optBoolean("liked"),
+            disliked = o.optBoolean("disliked"),
+        )
+    }
+
+    private fun parseChannel(o: JSONObject?): ChannelInfo? {
+        if (o == null) return null
+        return ChannelInfo(
+            name = o.optString("name"),
+            handle = o.optString("handle"),
+            subscribers = o.optString("subscribers"),
+            videos = o.optString("videos"),
+            avatar = o.optString("avatar"),
+            subscribed = o.optBoolean("subscribed"),
+        )
+    }
+
+    private fun parseShort(o: JSONObject?): ShortInfo? {
+        if (o == null) return null
+        return ShortInfo(
+            videoId = o.optString("videoId"),
+            title = o.optString("title"),
+            channel = o.optString("channel"),
+            avatar = o.optString("avatar"),
+            subscribed = o.optBoolean("subscribed"),
+        )
     }
 
     /**
@@ -1265,6 +1513,15 @@ class WebEngine(
          * mini box still expands it.
          */
         private const val TAP_GUARD_MS = 1_500L
+
+        /**
+         * How long one parked Short is left alone after its unstick tap.
+         *
+         * The page reports a stall on its once-a-second tick and keeps
+         * reporting until the touch has taken effect, and the tap itself is
+         * what starts the Short — a second one would pause it.
+         */
+        private const val SHORTS_STALL_COOLDOWN_MS = 3_000L
 
         /**
          * How long a video we opened ourselves is given to appear and start. The

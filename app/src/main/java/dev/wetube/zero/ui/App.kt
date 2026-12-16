@@ -1,9 +1,12 @@
 package dev.wetube.zero.ui
 
 import android.app.Activity
+import android.content.Context
+import android.content.Intent
 import android.content.pm.ActivityInfo
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -83,6 +87,7 @@ import dev.wetube.zero.core.LIBRARY_URL
 import dev.wetube.zero.core.YOU_URL
 import dev.wetube.zero.core.searchUrl
 import dev.wetube.zero.core.shortsUrl
+import dev.wetube.zero.core.watchUrl
 import dev.wetube.zero.data.DownloadManager
 import dev.wetube.zero.data.SettingsStore
 import dev.wetube.zero.play.OfflinePlayer
@@ -91,6 +96,7 @@ import dev.wetube.zero.ui.theme.ZeroPalette
 import dev.wetube.zero.ui.watch.AudioScreen
 import dev.wetube.zero.ui.watch.WatchOverlay
 import dev.wetube.zero.web.AdBlocker
+import dev.wetube.zero.web.ChannelInfo
 import dev.wetube.zero.web.PageEvent
 import dev.wetube.zero.web.PageMode
 import dev.wetube.zero.web.PlayerState
@@ -107,7 +113,7 @@ enum class ZeroTab(val label: String, val icon: ImageVector, val url: String) {
 }
 
 /** What the single WebView is currently being asked to be. */
-private enum class Surface { BROWSE, WATCH, FULLSCREEN, MINI, AUDIO }
+private enum class Surface { BROWSE, CHANNEL, WATCH, FULLSCREEN, MINI, AUDIO }
 
 /**
  * A page the WebView owns end to end, with no native chrome over it.
@@ -124,6 +130,19 @@ private enum class Overlay { SETTINGS, DOWNLOADS, ABOUT }
 private object Bars {
     val Top = 56.dp
     val Bottom = 64.dp
+}
+
+/**
+ * The channel screen is the feed's layout with a different head.
+ *
+ * The page's own header row is hidden (`wz-channel`), so these two rows are what
+ * stands in its place: a bar with the way out, then the channel itself. The tab
+ * row that follows is YouTube's own, which is why nothing here draws tabs — see
+ * the `wz-channel` rules in wetubezero.js.
+ */
+private object ChannelBars {
+    val Top = 52.dp
+    val Head = 72.dp
 }
 
 /**
@@ -150,7 +169,15 @@ fun ZeroRoot(
     val skips by engine.skips.collectAsStateWithLifecycle()
     val dislikes by engine.dislikes.collectAsStateWithLifecycle()
     val related by engine.related.collectAsStateWithLifecycle()
+    val channelPage by engine.channelPage.collectAsStateWithLifecycle()
     val saved by downloads.items.collectAsStateWithLifecycle()
+
+    // The rail's images are known before the rail is: the moment the page
+    // reports its list, the head of it is warmed in the background so opening
+    // "Up next" paints from cache instead of downloading row by row.
+    LaunchedEffect(related) {
+        Thumbs.prefetch(related.map { it.thumbUrl })
+    }
 
     val context = LocalContext.current
     val activity = context as? Activity
@@ -199,7 +226,8 @@ fun ZeroRoot(
                     pageScreen = PageScreen.SHORTS
                 }
                 event is PageEvent.Video &&
-                    (surface == Surface.BROWSE || surface == Surface.MINI) -> {
+                    (surface == Surface.BROWSE || surface == Surface.MINI ||
+                        surface == Surface.CHANNEL) -> {
                     // Leaving a handed-over page (a Short, a comment sheet) for a
                     // video: the page screen has to come down with it.
                     pageScreen = null
@@ -219,6 +247,35 @@ fun ZeroRoot(
                 event is PageEvent.Expand -> {
                     engine.setMode(PageMode.WATCH)
                     surface = Surface.WATCH
+                }
+                // The document changed shape. Only a channel screen is told to
+                // stand down by this: WATCH is left by Video / CommentsClosed /
+                // Expand / Back, never by a kind tick, because a document mid-load
+                // reports `browse` for a moment and that used to take the watch
+                // screen down under a video that was still playing.
+                event is PageEvent.Kind && event.kind == "channel" -> {
+                    pageScreen = null
+                    engine.setMode(PageMode.BROWSE)
+                    surface = Surface.CHANNEL
+                }
+                event is PageEvent.Kind && surface == Surface.CHANNEL -> {
+                    // Back out of a channel lands on whatever the user came from,
+                    // which the page now names in its kind.
+                    when (event.kind) {
+                        "watch" -> {
+                            engine.setMode(PageMode.WATCH)
+                            surface = Surface.WATCH
+                        }
+                        "shorts" -> {
+                            engine.setMode(PageMode.BROWSE)
+                            pageScreen = PageScreen.SHORTS
+                            surface = Surface.BROWSE
+                        }
+                        "browse" -> {
+                            engine.setMode(PageMode.BROWSE)
+                            surface = Surface.BROWSE
+                        }
+                    }
                 }
             }
         }
@@ -250,6 +307,23 @@ fun ZeroRoot(
             }
         }
         pageScreen = null
+    }
+
+    /**
+     * The way out of the channel screen.
+     *
+     * A history step, not a fixed screen: the user may have arrived from the
+     * feed, a video or a Short, and the page's next kind tick says which of those
+     * it is now on — so this only ever has to go back.
+     */
+    val leaveChannel: () -> Unit = {
+        if (engine.view.canGoBack()) {
+            engine.goBack()
+        } else {
+            engine.setMode(PageMode.BROWSE)
+            surface = Surface.BROWSE
+            engine.load(HOME_URL)
+        }
     }
 
     // Fullscreen means business: bars gone, and the window held to landscape.
@@ -287,6 +361,7 @@ fun ZeroRoot(
                 engine.setMode(PageMode.WATCH)
                 surface = Surface.WATCH
             }
+            surface == Surface.CHANNEL -> leaveChannel()
             surface == Surface.WATCH -> {
                 engine.setMode(PageMode.BROWSE)
                 surface = Surface.BROWSE
@@ -319,6 +394,10 @@ fun ZeroRoot(
             // not lose the player it is holding behind us.
             overlay != null || offlinePath != null -> Modifier.fillMaxSize().alpha(0f)
             pageScreen != null -> Modifier.fillMaxSize()
+            // The channel screen draws its own head, so the page starts under it;
+            // the page's own tab row is the first thing in that slot.
+            surface == Surface.CHANNEL -> Modifier.fillMaxSize()
+                .padding(top = ChannelBars.Top + ChannelBars.Head, bottom = Bars.Bottom)
             surface == Surface.BROWSE || surface == Surface.MINI -> inset
             else -> Modifier.fillMaxSize()
         }
@@ -335,7 +414,13 @@ fun ZeroRoot(
             )
 
             // A page we handed over: one chevron, everything else is YouTube's.
-            pageScreen != null -> PageBackButton(onClick = leavePage)
+            pageScreen != null -> PageBackButton(
+                onClick = leavePage,
+                // A Short owns the whole window and watches the bottom for its
+                // own channel row, so the way back moves out of the thumb's
+                // lane; the handed-over pages keep it bottom-left.
+                topLeft = pageScreen == PageScreen.SHORTS,
+            )
 
             overlay == Overlay.SETTINGS -> NativeScreen("Settings", { overlay = null }) {
                 SettingsScreen(app, settings, downloads)
@@ -357,6 +442,19 @@ fun ZeroRoot(
             overlay == Overlay.ABOUT -> NativeScreen("About", { overlay = null }) {
                 AboutScreen()
             }
+
+            surface == Surface.CHANNEL -> ChannelChrome(
+                channel = channelPage,
+                tab = tab,
+                onTab = { next ->
+                    tab = next
+                    engine.setMode(PageMode.BROWSE)
+                    surface = Surface.BROWSE
+                    engine.load(next.url)
+                },
+                onBack = leaveChannel,
+                onSubscribe = { engine.tap("subscribe") },
+            )
 
             surface == Surface.WATCH || surface == Surface.FULLSCREEN -> {
                 WatchOverlay(
@@ -415,12 +513,28 @@ fun ZeroRoot(
                         engine.startDownload(player.videoId, player.title, kind)
                     },
                     onOpenVideo = { id ->
-                        // A full load, not an in-page click: the rail is the one
-                        // place we navigate on the page's behalf, and a clean
-                        // document guarantees the new player is ours to drive.
+                        // Not a reload: the page hops to its own link for this
+                        // video, so the document (and its <video>) survives and
+                        // the video opens at once. The engine falls back to a
+                        // clean load only when the page has no link to hop
+                        // through. See WebEngine.openVideo.
                         engine.openVideo(id)
                         engine.setMode(PageMode.WATCH)
                         surface = Surface.WATCH
+                    },
+                    // The panel's own controls drive the page's own ones. A
+                    // JavaScript `.click()` is not a user gesture and YouTube
+                    // refuses it, so each of these asks the page for the control's
+                    // centre and the engine taps it for real.
+                    onChannel = { engine.tap("channel") },
+                    onSubscribe = { engine.tap("subscribe") },
+                    onLike = { engine.tap("like") },
+                    onDislike = { engine.tap("dislike") },
+                    onShare = {
+                        // Sharing is ours, not the page's: YouTube's own sheet is a
+                        // dialog we would have to scrape, and the system sheet is
+                        // what the user actually wants.
+                        if (player.videoId.isNotEmpty()) shareVideo(context, player)
                     },
                 )
             }
@@ -579,6 +693,82 @@ private fun MiniChrome(
 }
 
 @Composable
+private fun ChannelChrome(
+    channel: ChannelInfo?,
+    tab: ZeroTab,
+    onTab: (ZeroTab) -> Unit,
+    onBack: () -> Unit,
+    onSubscribe: () -> Unit,
+) {
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(ChannelBars.Top).padding(start = 4.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(
+                    Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = "Back",
+                    tint = ZeroPalette.Text,
+                )
+            }
+            Text(
+                text = channel?.name.orEmpty(),
+                style = MaterialTheme.typography.titleMedium,
+                color = ZeroPalette.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ChannelBars.Head)
+                .padding(start = 16.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Thumb(
+                url = channel?.avatar.orEmpty(),
+                modifier = Modifier.size(40.dp).clip(CircleShape),
+                contentDescription = null,
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = channel?.handle.orEmpty(),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ZeroPalette.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                // The mobile channel page states its size and no subscriber count,
+                // so whatever it does give is joined rather than assumed.
+                val meta = listOfNotNull(
+                    channel?.subscribers?.takeIf { it.isNotBlank() },
+                    channel?.videos?.takeIf { it.isNotBlank() },
+                ).joinToString(" · ")
+                if (meta.isNotEmpty()) {
+                    Text(
+                        text = meta,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZeroPalette.Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            SubscribePill(subscribed = channel?.subscribed == true, onClick = onSubscribe)
+        }
+
+        Spacer(Modifier.weight(1f))
+
+        ZeroBottomBar(tab = tab, onTab = onTab)
+    }
+}
+
+@Composable
 private fun NativeScreen(
     title: String,
     onClose: () -> Unit,
@@ -603,16 +793,34 @@ private fun NativeScreen(
 }
 
 @Composable
-private fun PageBackButton(onClick: () -> Unit) {
-    // One floating affordance, bottom-left where thumbs are, over a page that
-    // otherwise looks and behaves exactly like YouTube's own screen.
+private fun PageBackButton(onClick: () -> Unit, topLeft: Boolean = false) {
+    // One floating affordance over a page that otherwise looks and behaves
+    // exactly like YouTube's own screen. It sits where thumbs are on the
+    // handed-over pages, and in the top-left corner on Shorts, which uses its
+    // bottom edge for the channel row and Subscribe pill.
+    //
+    // Over a Short the pill lies on live picture, so the frame keeps showing
+    // through: a dim wash reads on a bright frame, and the hairline keeps the
+    // edge — and so the label — findable on a dark one. The handed-over pages
+    // are ours to paint, so they keep the solid fill.
+    val fill =
+        if (topLeft) ZeroPalette.Canvas.copy(alpha = 0.34f)
+        else ZeroPalette.Raised.copy(alpha = 0.92f)
+    val edge =
+        if (topLeft) ZeroPalette.Text.copy(alpha = 0.20f)
+        else Color.Transparent
     Box(Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
-                .align(Alignment.BottomStart)
-                .padding(start = 14.dp, bottom = 14.dp)
+                .align(if (topLeft) Alignment.TopStart else Alignment.BottomStart)
+                .padding(
+                    start = 14.dp,
+                    top = if (topLeft) 14.dp else 0.dp,
+                    bottom = if (topLeft) 0.dp else 14.dp,
+                )
                 .clip(RoundedCornerShape(999.dp))
-                .background(ZeroPalette.Raised.copy(alpha = 0.92f))
+                .background(fill)
+                .border(1.dp, edge, RoundedCornerShape(999.dp))
                 .clickable(onClick = onClick)
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -620,12 +828,12 @@ private fun PageBackButton(onClick: () -> Unit) {
         ) {
             Icon(
                 Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = "Back to player",
+                contentDescription = "Back",
                 tint = ZeroPalette.Text,
                 modifier = Modifier.size(18.dp),
             )
             Text(
-                text = "Player",
+                text = "Back",
                 style = MaterialTheme.typography.labelLarge,
                 color = ZeroPalette.Text,
             )
@@ -720,40 +928,56 @@ private fun BrowseChrome(
 
         Spacer(Modifier.weight(1f))
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(Bars.Bottom)
-                .background(ZeroPalette.Elevated)
-                .padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceEvenly,
-        ) {
-            ZeroTab.entries.forEach { entry ->
-                val selected = entry == tab
-                Column(
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxSize()
-                        .clickable { onTab(entry) },
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Icon(
-                        imageVector = entry.icon,
-                        contentDescription = entry.label,
-                        tint = if (selected) ZeroPalette.Accent else ZeroPalette.Dim,
-                        modifier = Modifier.size(22.dp),
-                    )
-                    Spacer(Modifier.height(3.dp))
-                    Text(
-                        text = entry.label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (selected) ZeroPalette.Accent else ZeroPalette.Dim,
-                        fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-                    )
-                }
+        ZeroBottomBar(tab = tab, onTab = onTab)
+    }
+}
+
+/** The five-way bar. Two screens end in this: the feed and a channel. */
+@Composable
+private fun ZeroBottomBar(tab: ZeroTab, onTab: (ZeroTab) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(Bars.Bottom)
+            .background(ZeroPalette.Elevated)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceEvenly,
+    ) {
+        ZeroTab.entries.forEach { entry ->
+            val selected = entry == tab
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clickable { onTab(entry) },
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Icon(
+                    imageVector = entry.icon,
+                    contentDescription = entry.label,
+                    tint = if (selected) ZeroPalette.Accent else ZeroPalette.Dim,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(Modifier.height(3.dp))
+                Text(
+                    text = entry.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (selected) ZeroPalette.Accent else ZeroPalette.Dim,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                )
             }
         }
     }
+}
+
+/** The system share sheet, over the video's own URL. */
+private fun shareVideo(context: Context, player: PlayerState) {
+    val send = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, player.title)
+        putExtra(Intent.EXTRA_TEXT, watchUrl(player.videoId))
+    }
+    context.startActivity(Intent.createChooser(send, "Share"))
 }

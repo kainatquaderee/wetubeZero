@@ -151,6 +151,291 @@ PAGES["ui_App"] = [
     ),
 ]
 
+PAGES["ui_App"] += [
+    page(
+        "Surface.CHANNEL — a channel is not a video",
+        meta="ui/App.kt — the kind event that raises the channel screen, and how it stands down",
+        h=1000,
+        nodes=[
+            node("s", "start", "PageEvent.Kind(kind)", 40, 40, w=320),
+            node("d1", "dec", 'kind == "channel" ?', 55, 150, w=280, h=110),
+            node(
+                "p1",
+                "proc",
+                "pageScreen = null\nengine.setMode(BROWSE)\nsurface = CHANNEL",
+                480,
+                150,
+                w=330,
+                h=90,
+            ),
+            node("e1", "end", "Native channel chrome", 480, 280, w=280),
+            node("d2", "dec", "surface == CHANNEL ?", 55, 350, w=300, h=110),
+            node("e2", "end", "not ours to handle", 480, 420, w=240),
+            node("d3", "dec", "the kind the page now reports ?", 55, 510, w=340, h=110),
+            node(
+                "p2",
+                "proc",
+                '"watch"  -> mode WATCH,   surface WATCH\n'
+                '"shorts" -> mode BROWSE,  pageScreen SHORTS,\n'
+                '            surface BROWSE\n'
+                '"browse" -> mode BROWSE,  surface BROWSE\n'
+                "// the page names where the back step landed",
+                500,
+                500,
+                w=470,
+                h=140,
+            ),
+            node("e3", "end", "The screen beneath the channel", 500, 690, w=340),
+            node(
+                "n1",
+                "note",
+                "WATCH is left by Video / CommentsClosed / Expand /\n"
+                "Back, never by a kind tick: a document mid-load\n"
+                "reports `browse` for a moment, and that used to take\n"
+                "the watch screen down under a video still playing.",
+                1000,
+                150,
+                w=440,
+                h=150,
+            ),
+            node(
+                "n2",
+                "note",
+                "leaveChannel (Back) is a history step, not a fixed\n"
+                "screen: the user may have arrived from the feed, a\n"
+                "video or a Short, and the page's next kind tick says\n"
+                "which of those it is now on — so it only ever has to\n"
+                "go back. No history -> BROWSE + HOME_URL.",
+                1000,
+                330,
+                w=440,
+                h=170,
+            ),
+            node(
+                "n3",
+                "note",
+                "Every control on ChannelChrome (the subscribe pill,\n"
+                "the video grid) is the page's own, tapped for real\n"
+                "through engine.tap — see WebEngine.tap.",
+                1000,
+                520,
+                w=440,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "p1", "YES"),
+            edge("d1", "d2", "NO"),
+            edge("p1", "e1"),
+            edge("d2", "e2", "NO"),
+            edge("d2", "d3", "YES"),
+            edge("d3", "p2", "watch | shorts | browse"),
+            edge("p2", "e3"),
+        ],
+    ),
+    page(
+        "ChannelChrome / ZeroBottomBar — native chrome over the channel page",
+        meta="ui/App.kt — back bar, header, subscribe, and the shared five-way bar",
+        h=900,
+        nodes=[
+            node("s", "start", "ChannelChrome(channel, tab, onTab, onBack, onSubscribe)", 40, 40, w=660),
+            node(
+                "p1",
+                "proc",
+                "Top row (ChannelBars.Top)\n"
+                "  Back IconButton -> onBack\n"
+                "  channel.name, titleMedium, ellipsis",
+                40,
+                160,
+                w=460,
+                h=100,
+            ),
+            node(
+                "p2",
+                "proc",
+                "Head row (ChannelBars.Head)\n"
+                "  Thumb(channel.avatar, 40dp circle)\n"
+                "  handle, titleSmall\n"
+                "  meta = join(subscribers, videos, ' · ')\n"
+                "  SubscribePill(subscribed, onClick = onSubscribe)",
+                40,
+                300,
+                w=520,
+                h=140,
+            ),
+            node("p3", "proc", "Spacer(weight 1f)", 40, 480, w=280, h=50),
+            node(
+                "p4",
+                "proc",
+                "ZeroBottomBar(tab, onTab)\n"
+                "ZeroTab.entries -> five equal cells\n"
+                "  icon + label, accent when selected",
+                40,
+                570,
+                w=460,
+                h=90,
+            ),
+            node("e", "end", "Channel and feed share one bar", 40, 710, w=340),
+            node(
+                "n1",
+                "note",
+                "The header is filled from the page's own header\n"
+                "(channelPageInfo) — the mobile channel page states\n"
+                "its size and no subscriber count, so whatever it does\n"
+                "give is joined rather than assumed.",
+                620,
+                300,
+                w=450,
+                h=140,
+            ),
+            node(
+                "n2",
+                "note",
+                "onSubscribe and every grid tap go through engine.tap,\n"
+                "which dispatches a real touch because YouTube refuses\n"
+                "a JavaScript click.",
+                620,
+                480,
+                w=450,
+                h=120,
+            ),
+            node(
+                "n3",
+                "note",
+                "Two screens end in ZeroBottomBar — the feed and a\n"
+                "channel — which is why this one bar is shared rather\n"
+                "than redrawn per screen.",
+                620,
+                630,
+                w=450,
+                h=120,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "p4"),
+            edge("p4", "e"),
+        ],
+    ),
+    page(
+        "PageBackButton — one floating way out of a handed-over page",
+        meta="ui/App.kt — the only native affordance over a page that looks like YouTube's own",
+        h=900,
+        nodes=[
+            node("s", "start", "PageBackButton(onClick, topLeft)", 40, 40, w=460),
+            node("d1", "dec", "topLeft ?", 55, 160, w=220, h=110),
+            node(
+                "p1",
+                "proc",
+                "over a Short\n"
+                "fill  = Canvas @ 34% (a dim wash)\n"
+                "edge  = Text @ 20% (a hairline)\n"
+                "align = TopStart, padding 14dp",
+                460,
+                140,
+                w=440,
+                h=110,
+            ),
+            node(
+                "p2",
+                "proc",
+                "over a handed-over page\n"
+                "fill  = Raised @ 92% (solid)\n"
+                "edge  = Transparent\n"
+                "align = BottomStart, padding 14dp",
+                460,
+                290,
+                w=440,
+                h=110,
+            ),
+            node(
+                "p3",
+                "proc",
+                'Row: ArrowBack (18dp) + "Back"\n'
+                "clip 999dp, border, clickable(onClick)",
+                40,
+                450,
+                w=460,
+                h=90,
+            ),
+            node("e", "end", "One pill, two corners", 40, 590, w=280),
+            node(
+                "n1",
+                "note",
+                "Over a Short the pill lies on live picture, so the frame\n"
+                "keeps showing through: a dim wash reads on a bright\n"
+                "frame and the hairline keeps the edge — and so the\n"
+                "label — findable on a dark one. The handed-over pages\n"
+                "are ours to paint, so they keep the solid fill.",
+                620,
+                450,
+                w=450,
+                h=180,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "p1", "YES — Shorts"),
+            edge("d1", "p2", "NO — comments / details"),
+            edge("p1", "p3"),
+            edge("p2", "p3"),
+            edge("p3", "e"),
+        ],
+    ),
+    page(
+        "shareVideo(context, player) — the native share sheet",
+        meta="ui/App.kt — shared as the video's own URL, not through the page",
+        h=720,
+        nodes=[
+            node("s", "start", "shareVideo(context, player)", 40, 40, w=420),
+            node("d1", "dec", "player.videoId not empty ?", 55, 160, w=340, h=120),
+            node("e0", "end", "nothing to share", 520, 180, w=240),
+            node(
+                "p1",
+                "proc",
+                "Intent(ACTION_SEND), type text/plain\n"
+                "EXTRA_SUBJECT = player.title\n"
+                "EXTRA_TEXT    = watchUrl(player.videoId)",
+                40,
+                330,
+                w=470,
+                h=90,
+            ),
+            node(
+                "p2",
+                "proc",
+                'startActivity(Intent.createChooser(send, "Share"))',
+                40,
+                470,
+                w=430,
+                h=60,
+            ),
+            node("e", "end", "The system sheet", 40, 580, w=220),
+            node(
+                "n1",
+                "note",
+                "Sharing is ours, not the page's: the desktop share\n"
+                "sheet is not what a phone user expects, and watchUrl\n"
+                "gives the canonical URL whatever page we are on.",
+                620,
+                330,
+                w=450,
+                h=150,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e0", "NO"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "p2"),
+            edge("p2", "e"),
+        ],
+    ),
+]
+
 PAGES["ui_WatchOverlay"] = [
     page(
         "WatchOverlay — the four modes",
@@ -293,6 +578,112 @@ PAGES["ui_WatchOverlay"] = [
             edge("p2", "e1"),
             edge("d3", "p3", "YES"),
             edge("d3", "e2", "NO"),
+        ],
+    ),
+]
+
+PAGES["ui_WatchOverlay"] += [
+    page(
+        "the channel row — who made it, and the subscribe pill",
+        meta="ui/watch/WatchOverlay.kt — every control here is the page's own, tapped for real",
+        h=900,
+        nodes=[
+            node("s", "start", "Row(Modifier.fillMaxWidth().padding(top = 12.dp))", 40, 40, w=560),
+            node(
+                "p1",
+                "proc",
+                "avatar  Box 38dp circle, Raised, clickable(onChannel)\n"
+                "        Thumb(owner.avatar) or Person icon",
+                40,
+                160,
+                w=480,
+                h=80,
+            ),
+            node(
+                "p2",
+                "proc",
+                "name    owner?.name | player.channel | \"Channel\"\n"
+                "        titleSmall, clickable(onChannel)\n"
+                "subs    \"<subscribers> subscribers\", labelSmall",
+                40,
+                290,
+                w=480,
+                h=90,
+            ),
+            node(
+                "p3",
+                "proc",
+                "SubscribePill(subscribed = owner?.subscribed == true, onSubscribe)",
+                40,
+                430,
+                w=480,
+                h=60,
+            ),
+            node("e", "end", "onChannel / onSubscribe -> engine.tap", 40, 540, w=400),
+            node(
+                "n1",
+                "note",
+                "Nothing here is state we invented: the avatar, the\n"
+                "name and the subscribed flag arrive from the page\n"
+                "over the video event, and a tap goes back as a real\n"
+                "touch (WebEngine.tap) because YouTube refuses a\n"
+                "JavaScript click on its own subscribe control.",
+                600,
+                160,
+                w=450,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "e"),
+        ],
+    ),
+    page(
+        "MutedAction — one icon action, tinted to say whether it is on",
+        meta="ui/watch/WatchOverlay.kt — like / dislike / share, and the count that replaces a label",
+        h=800,
+        nodes=[
+            node("s", "start", "MutedAction(icon, label, active, onClick)", 40, 40, w=520),
+            node(
+                "p1",
+                "proc",
+                "Row  clip RoundedCornerShape(999dp)\n"
+                "     clickable(onClick)\n"
+                "     padding(horizontal = 10dp, vertical = 8dp)\n"
+                "  Icon(icon, contentDescription = label)\n"
+                "  if (!label.isNullOrEmpty()) Text(label, padding start 6dp)",
+                40,
+                160,
+                w=560,
+                h=140,
+            ),
+            node("d1", "dec", "active ?", 55, 360, w=200, h=110),
+            node("p2", "proc", "tint = Accent   (liked / disliked)", 470, 340, w=350, h=60),
+            node("p3", "proc", "tint = Muted    (idle)", 470, 440, w=350, h=60),
+            node("e", "end", "One shape, three uses", 55, 530, w=310),
+            node(
+                "n1",
+                "note",
+                "The count is the label: a like with 4.7K prints it,\n"
+                "an idle one prints \"Like\" — the caller decides, and\n"
+                "the shape never changes. Dislike carries no label at\n"
+                "all (label = null), so only the icon is drawn.",
+                600,
+                360,
+                w=450,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "p2", "YES"),
+            edge("d1", "p3", "NO"),
+            edge("p2", "e"),
+            edge("p3", "e"),
         ],
     ),
 ]
@@ -611,6 +1002,69 @@ PAGES["ui_Common"] = [
             edge("g3", "p1", "", dashed=True),
             edge("s", "p1", "", dashed=True),
             edge("p1", "e"),
+        ],
+    ),
+]
+
+PAGES["ui_Common"] += [
+    page(
+        "SubscribePill — the page's own control, mirrored",
+        meta="ui/Common.kt — the one pill the watch panel and the channel header share",
+        h=740,
+        nodes=[
+            node("s", "start", "SubscribePill(subscribed, onClick)", 40, 40, w=420),
+            node("d1", "dec", "subscribed ?", 55, 160, w=220, h=110),
+            node(
+                "p1",
+                "proc",
+                '"Subscribed"\ncontainer = Raised\ncontent   = Muted',
+                470,
+                140,
+                w=300,
+                h=80,
+            ),
+            node(
+                "p2",
+                "proc",
+                '"Subscribe"\ncontainer = Text\ncontent   = Canvas',
+                470,
+                250,
+                w=300,
+                h=80,
+            ),
+            node(
+                "p3",
+                "proc",
+                "Box  clip RoundedCornerShape(999dp), background(container)\n"
+                "     clickable(onClick), padding(horizontal 16dp, vertical 8dp)\n"
+                "  Text(label, labelLarge, SemiBold, color = content)",
+                40,
+                370,
+                w=580,
+                h=110,
+            ),
+            node("e", "end", "White when unsubscribed, quiet when not", 40, 540, w=430),
+            node(
+                "n1",
+                "note",
+                "The pill is ours, the action is not: onClick reaches\n"
+                "YouTube's own subscribe through engine.tap. It is\n"
+                "white-out-when-unsubscribed to match the page's own\n"
+                "button, so the mirror does not read as a second\n"
+                "control.",
+                640,
+                370,
+                w=450,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "p1", "YES"),
+            edge("d1", "p2", "NO"),
+            edge("p1", "p3"),
+            edge("p2", "p3"),
+            edge("p3", "e"),
         ],
     ),
 ]
@@ -964,65 +1418,119 @@ PAGES["ui_MiniPlayer"] = [
 
 PAGES["ui_Thumbs"] = [
     page(
-        "Thumbs — one remote image shape, no image library",
+        "Thumbs.load(url) — one remote image shape, two cache levels",
         meta="ui/Thumbs.kt — public i.ytimg.com JPEGs for the native rail",
-        h=1000,
+        h=1150,
         nodes=[
-            node("s", "start", "Thumbs.load(url)", 40, 40, w=260),
-            node("d0", "dec", "url.isEmpty() ?", 55, 170, w=260, h=110),
-            node("p0", "proc", "return null", 55, 320, w=200, h=60),
-            node("e0", "end", "plate stays flat", 55, 420, w=230),
-            node("d1", "dec", "cache.get(url) != null ?", 470, 170, w=290, h=110),
-            node("p1", "proc", "withContext(Dispatchers.IO) {\n  cache.get(url) ?: fetch(url)?.also { cache.put(url, it) }\n}   // cache checked again inside, for the race", 470, 320, w=470, h=110),
+            node("s", "start", "Thumbs.load(url)", 40, 40, w=280),
+            node("d0", "dec", "url.isEmpty() ?", 55, 160, w=240, h=110),
+            node("p0", "proc", "return null", 55, 300, w=200, h=60),
+            node("e0", "end", "plate stays flat", 55, 400, w=230),
+            node("d1", "dec", "in-memory cache hit ?", 55, 500, w=280, h=110),
+            node("e1", "end", "no disk, no network", 55, 650, w=280),
+            node(
+                "p1",
+                "proc",
+                "withContext(Dispatchers.IO) {\n"
+                "  cache.get(url) ?: fetch(url)   // checked again inside, for the race\n"
+                "}",
+                470,
+                140,
+                w=520,
+                h=90,
+            ),
             node(
                 "g1",
                 "group",
-                "fetch(url) — OkHttp, 10s connect / 15s read\n"
-                "response.isSuccessful ? bytes : null\n"
-                "bytes null or empty → null\n"
-                "any exception → null (never throws at the UI)",
+                "fetch(url) — one download per URL, shared\n"
+                "inFlight.computeIfAbsent(url) { scope.async {\n"
+                "    try  { fromDisk(key) ?: fromNetwork(key)?.also { cache.put(key, it) } }\n"
+                "    finally { inFlight.remove(key) }\n"
+                "} }.await()\n"
+                "// the rail's rows and the warm-up both want the first few images;\n"
+                "// without this they race and fetch each one twice",
                 470,
-                480,
-                w=470,
-                h=150,
+                280,
+                w=580,
+                h=180,
             ),
             node(
                 "g2",
                 "group",
-                "decode(bytes) — BitmapFactory\n"
-                "inJustDecodeBounds pass → outWidth\n"
-                "outWidth <= 0 → null\n"
-                "sample *= 2 while outWidth / (sample*2) >= 480\n"
-                "inSampleSize = sample, RGB_565\n"
-                "asImageBitmap()",
+                "fromDisk(url)   cacheDir/thumbs/<sha256(url)>.img\n"
+                "  not a file, or empty            -> null\n"
+                "  decode fails (truncated by a kill, or not a JPEG) -> delete, null\n"
+                "  hit -> setLastModified(now)      // prune drops the coldest rows,\n"
+                "                                   // not the alphabetically first",
                 470,
-                670,
-                w=470,
-                h=180,
+                500,
+                w=580,
+                h=170,
             ),
-            node("e1", "end", "ImageBitmap?", 470, 890, w=220),
+            node(
+                "g3",
+                "group",
+                "fromNetwork(url) — OkHttp, 10s connect / 15s read\n"
+                "  !isSuccessful, or empty body    -> null\n"
+                "  not decodable                   -> null\n"
+                "  else -> decode(bytes), store(url, bytes)\n"
+                "any exception -> null (never throws at the UI)",
+                470,
+                710,
+                w=580,
+                h=170,
+            ),
+            node(
+                "g4",
+                "group",
+                "store(url, bytes)\n"
+                "  mkdirs, then <name>.part<N> (a unique temp per writer, so two\n"
+                "  writers racing on one URL cannot interleave), then renameTo(target)\n"
+                "  rename fails -> delete the temp\n"
+                "  then prune(parent)",
+                470,
+                920,
+                w=580,
+                h=150,
+            ),
+            node("e2", "end", "ImageBitmap?", 40, 1030, w=220),
             node(
                 "n1",
                 "note",
-                "LruCache<String, ImageBitmap>(48), sizeOf = 1:\n"
-                "48 thumbnails, not 48 kilobytes.",
-                40,
-                620,
-                w=340,
-                h=110,
+                "Deliberately not an image library: the app draws exactly\n"
+                "one shape of remote image — a public i.ytimg.com JPEG, no\n"
+                "auth, no transforms, no GIF — so two small caches are less\n"
+                "code than a dependency, and the app keeps exactly two\n"
+                "network stacks: Chromium's and this one.",
+                1080,
+                140,
+                w=440,
+                h=180,
             ),
             node(
                 "n2",
                 "note",
+                "Two levels because they answer different questions. The\n"
+                "LruCache(96, sizeOf = 1) is this screen's own memory and\n"
+                "dies with the process; the file cache is what makes the\n"
+                "rail paint instantly on the *next* start. Decoded\n"
+                "bitmaps are never written: the JPEG on disk is the\n"
+                "source of truth, so there is no re-encode loss.",
+                1080,
+                360,
+                w=440,
+                h=190,
+            ),
+            node(
+                "n3",
+                "note",
                 "Thumb() composable: remember(url) bitmap,\n"
-                "LaunchedEffect(url) loads once, and a Raised\n"
-                "Box stands in until the picture arrives.\n"
-                "Keeps the app at two network stacks:\n"
-                "Chromium's and this one.",
-                40,
-                760,
-                w=380,
-                h=170,
+                "LaunchedEffect(url) loads once, and a Raised Box\n"
+                "stands in until the picture arrives.",
+                1080,
+                590,
+                w=440,
+                h=120,
             ),
         ],
         edges=[
@@ -1030,11 +1538,92 @@ PAGES["ui_Thumbs"] = [
             edge("d0", "p0", "YES"),
             edge("p0", "e0"),
             edge("d0", "d1", "NO"),
-            edge("d1", "e1", "YES — hit, no network"),
+            edge("d1", "e1", "YES"),
             edge("d1", "p1", "NO"),
             edge("p1", "g1"),
-            edge("g1", "g2", "decodable"),
-            edge("g2", "e1"),
+            edge("g1", "g2", "disk first"),
+            edge("g2", "e2", "hit"),
+            edge("g2", "g3", "miss"),
+            edge("g3", "g4", "downloaded"),
+            edge("g4", "e2"),
+        ],
+    ),
+    page(
+        "prefetch(urls) / decode() / prune() — the warm-up and the size cap",
+        meta="ui/Thumbs.kt — warm the head of the rail, cap the cache dir, decode small",
+        h=900,
+        nodes=[
+            node("s", "start", "prefetch(urls)", 40, 40, w=280),
+            node(
+                "p1",
+                "proc",
+                "filter { it.isNotEmpty() }\n"
+                ".distinct()\n"
+                ".take(PREFETCH_ROWS = 12)      // the rest load as they scroll in\n"
+                ".filter { cache.get(it) == null }\n"
+                ".forEach { scope.launch { load(it) } }",
+                40,
+                160,
+                w=560,
+                h=140,
+            ),
+            node("e1", "end", "fire-and-forget: nothing on screen waits", 40, 340, w=460),
+            node(
+                "p2",
+                "proc",
+                "decode(bytes) — BitmapFactory, at most TARGET_WIDTH = 480 px wide\n"
+                "  inJustDecodeBounds pass -> outWidth; outWidth <= 0 -> null\n"
+                "  sample *= 2 while outWidth / (sample * 2) >= 480\n"
+                "  inSampleSize = sample, RGB_565 -> asImageBitmap()",
+                40,
+                470,
+                w=640,
+                h=150,
+            ),
+            node(
+                "p3",
+                "proc",
+                "prune(dir)   // after every store\n"
+                "  sum file lengths; ignore files that are not files\n"
+                "  *.part older than 60 s -> delete (a writer may be running now)\n"
+                "  total <= DISK_MAX_BYTES (16 MB) -> done\n"
+                "  else sortBy(lastModified), delete oldest until it fits",
+                40,
+                660,
+                w=640,
+                h=150,
+            ),
+            node("e2", "end", "bounded on disk, warm on the next start", 40, 850, w=440),
+            node(
+                "n1",
+                "note",
+                "The directory is the app's own cache dir,\n"
+                "which Android may clear at will, so the cap\n"
+                "only has to stop it growing without limit\n"
+                "between those clears.",
+                780,
+                470,
+                w=430,
+                h=150,
+            ),
+            node(
+                "n2",
+                "note",
+                "A 480 px decode is the whole trick: a full\n"
+                "rail is then a few megabytes, not tens,\n"
+                "and the rail is drawn at 16:9 cards.",
+                780,
+                660,
+                w=430,
+                h=130,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "e1"),
+            edge("s", "p2", "", dashed=True),
+            edge("p2", "p3", "", dashed=True),
+            edge("p3", "e2"),
         ],
     ),
 ]

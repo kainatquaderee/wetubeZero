@@ -83,6 +83,12 @@ is a page we handed over to YouTube entirely.
 | `MINI` | the page's own player pinned into a corner, with a small native strip |
 | `AUDIO` | our own music screen; the page's picture is hidden |
 | `FULLSCREEN` | landscape, system bars hidden, the page's picture filling the width |
+| `CHANNEL` | YouTube's channel page with our own header bar, subscribe pill and bottom tabs over it |
+
+The page names which of these a document is on (`pageKind()` → `browse`, `watch`,
+`channel`, `shorts`) inside every `state` tick. The host cannot infer it: the video id
+is sticky, so without that signal a watch screen used to stay on top of a channel the
+user had navigated to.
 
 | `PageScreen` | What it is |
 | --- | --- |
@@ -90,22 +96,24 @@ is a page we handed over to YouTube entirely.
 | `COMMENTS` | YouTube's own comment sheet, opened by our button |
 | `DETAILS` | the video's description and metadata, chrome removed |
 
-A page screen shows one floating **Player** pill (bottom-left) as the way back; the
-Android back gesture leaves it the same way. This is deliberate: on those screens
-YouTube's own UI is the feature, so we draw as little as possible over it.
+A page screen shows one floating **Back** pill as the way back — bottom-left, or
+top-left over a Short, where it sits on live picture and is therefore a dim wash with
+a hairline edge rather than a solid plate; the Android back gesture leaves it the same
+way. This is deliberate: on those screens YouTube's own UI is the feature, so we draw
+as little as possible over it.
 
 ### Page ↔ host contract
 
 The page posts up through `@JavascriptInterface` (`WeTubeZero.post(json)`):
-`ready`, `state`, `video` (+ a `shorts` flag), `related`, `comments-closed`,
-`expand`, `sponsor-skip`, `log`, and the recorder messages
-`record-chunk` / `record-idle` / `record-done` / `record-error`.
+`ready`, `state` (with `kind`), `video` (+ a `shorts` flag), `channel`, `short`,
+`related`, `comments-closed`, `expand`, `sponsor-skip`, `shorts-stall`, `log`, and the
+recorder messages `record-chunk` / `record-idle` / `record-done` / `record-error`.
 
 The host pushes down through `window.__wz.cmd({cmd, arg})`:
 `mode`, `settings`, `playpause`, `play`, `pause`, `next`, `prev`, `seek`, `seekBy`,
 `speed`, `normalSpeed`, `faster`, `slower`, `quality`, `audioOnly`, `bgAudio`,
 `captions`, `theater`/`rotate`, `fullscreen`, `pip`, `sponsor`, `dislikes`,
-`related`, `comments`, `navigate`, `back`, `forward`, `reload`, and
+`related`, `comments`, `open`, `target`, `navigate`, `back`, `forward`, `reload`, and
 `recordStart` / `recordStop` / `recordPull`.
 
 The bridge is **top-frame only**: the page script posts only when it is the top
@@ -151,6 +159,69 @@ arms a short **tap guard** in the same evaluation that reads the player rect, so
 page's own capture-phase click handler cannot mistake that tap for a request to
 expand.
 
+### The rail hop, and why thumbnails are cached
+
+Tapping a video in the Up-next rail used to be a full `loadUrl` — a whole YouTube boot.
+It is now a **hop inside the document**: the host sends `cmd('open', id)`, the page
+clicks its *own* rail anchor for that id, and the document, its router and its
+`<video>` all survive. A synthetic `anchor.click()` is untrusted, which is exactly
+right here: Chrome gates *activation* (the POST behind a like or a subscribe) on a real
+gesture, but an anchor's own navigation handler has no such check. It does **not**
+autoplay, so the host remembers the id (`pendingPlayId`) and makes the activation tap
+itself once the page reports the new video. The host falls back to a plain `loadUrl`
+when there is nothing to hop through — a cold start, a Shorts feed, a channel page, or
+a page that is not `ready` yet.
+
+`ui/Thumbs.kt` caches rail thumbnails on disk — a memory `LruCache` over
+`cacheDir/thumbs/<sha256(url)>.img` (16 MB, pruned oldest-first by `lastModified`),
+with in-flight de-duplication and a `prefetch` that warms the first dozen rail images
+as soon as the list arrives. Original JPEG bytes are written through untouched.
+
+### A control YouTube owns — the borrow, and a real touch
+
+The subscribe pill, the like/dislike buttons and the watch actions in our overlay are
+**ours**, but the effect has to be YouTube's, and YouTube refuses a JavaScript click
+on its own controls — a trusted touch opens its subscribe sheet, `.click()` does
+nothing at all. So the page answers `cmd('target', name)` (`TARGETS` includes
+`subscribe`, `channel`, `like`, `dislike`, `share`, `more` and the `shorts-*`
+variants) with the control's centre and the CSS width; `WebEngine.tap` scales the
+coordinate by `view.width / cssWidth` and dispatches a real `ACTION_DOWN`/`ACTION_UP`
+through the WebView.
+
+Our overlay stands where YouTube's own controls live, so a tap at the control's real
+position would land on whatever is painted over it. When a control is covered — or
+hidden — the page **borrows** it first: the element is moved into an invisible
+(`opacity: 0`, still hit-testable) fixed host, the rect is measured, the host taps, and
+a 1.5 s timer puts it back where it came from. Nothing is ever hidden with `display`,
+because the rect has to stay measurable.
+
+### Channel, subscribe and the Short's native chrome
+
+`Surface.CHANNEL` is native chrome over the real channel page: our own back bar, header
+(avatar, name, `@handle`, subscriber and video counts), a native **Subscribe** pill, and
+the shared bottom tabs. The header comes from `channelPageInfo()` — the DOM header
+first, then `ytInitialData.header.pageHeaderRenderer` for whatever the DOM left out
+(the avatar `<img>` is filled in by the page's lazy loader, which our CSS then hides,
+so the data model is the fallback for every missing field). The page's own tab row is
+kept and only recoloured, and a grid tap goes back through `engine.tap` like every
+other page-owned control. Back is a history step, not a fixed screen: the page's next
+`kind` tick says where the user landed, so the channel screen only ever has to go back.
+
+A Short gets the same treatment: its reel channel bar is the Short's whole identity
+(there is no watch metadata and no owner block on a Short), and the Short screen draws
+the title, channel, avatar and subscribe from it.
+
+### A parked Short
+
+YouTube finishes a Short-carousel handover only while the document holds a *fresh*
+gesture. Once that gesture has expired, a swipe still moves the URL and the carousel
+item fills the window, but the player is left parked off-viewport and the item shows a
+still frame. There is no element to aim at while parked, so the **host** makes the
+touch: the page reports `shorts-stall` while the player is parked (`shortsParked()`),
+and `WebEngine.unstickShort` answers with exactly one centre touch, throttled to one
+per Short (`SHORTS_STALL_COOLDOWN_MS = 3 s`, reset when the id changes) so a late
+second tap cannot be read as "pause the Short I just started".
+
 ---
 
 ## Feature port
@@ -169,6 +240,9 @@ expand.
 | Captions | Toggle, pushed into the page |
 | Mini player | The page's own player pinned into a corner, with our strip under it |
 | Shorts | A first-class screen: vertical player, action rail, comments, untouched |
+| Channel pages | YouTube's page under our own header bar, subscribe pill and bottom tabs |
+| Subscribe / like / share from our UI | YouTube's own control, reached by a real touch (see the borrow) |
+| Channel page avatar/name | Parsed from the page header, with `ytInitialData` as the fallback |
 | Comments | YouTube's own sheet, opened from our (context-aware) comment button |
 | Details | Description and metadata with the page's chrome removed |
 | Theme | A palette pushed into the page's CSS plus the Compose palette |

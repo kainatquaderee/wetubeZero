@@ -23,6 +23,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Comment
@@ -32,11 +33,15 @@ import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.ThumbDown
+import androidx.compose.material.icons.filled.ThumbUp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -62,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import dev.wetube.zero.data.AppSettings
 import dev.wetube.zero.data.DownloadKind
 import dev.wetube.zero.ui.Thumb
+import dev.wetube.zero.ui.SubscribePill
 import dev.wetube.zero.ui.ZeroChip
 import dev.wetube.zero.ui.formatCount
 import dev.wetube.zero.ui.formatSpeed
@@ -107,6 +113,11 @@ fun WatchOverlay(
     onAudioOnly: () -> Unit,
     onDetails: () -> Unit,
     onComments: () -> Unit,
+    onChannel: () -> Unit,
+    onSubscribe: () -> Unit,
+    onLike: () -> Unit,
+    onDislike: () -> Unit,
+    onShare: () -> Unit,
 ) {
     var chrome by remember { mutableStateOf(true) }
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -216,6 +227,11 @@ fun WatchOverlay(
                     onAudioOnly = onAudioOnly,
                     onDetails = onDetails,
                     onComments = onComments,
+                    onChannel = onChannel,
+                    onSubscribe = onSubscribe,
+                    onLike = onLike,
+                    onDislike = onDislike,
+                    onShare = onShare,
                 )
                 UpNext(related, onOpenVideo, Modifier.weight(1f))
             }
@@ -515,6 +531,11 @@ private fun WatchPanel(
     onAudioOnly: () -> Unit,
     onDetails: () -> Unit,
     onComments: () -> Unit,
+    onChannel: () -> Unit,
+    onSubscribe: () -> Unit,
+    onLike: () -> Unit,
+    onDislike: () -> Unit,
+    onShare: () -> Unit,
 ) {
     Column(
         Modifier
@@ -535,7 +556,8 @@ private fun WatchPanel(
 
         // One quiet line for everything that is not worth a button.
         val meta = buildList {
-            if (player.channel.isNotBlank()) add(player.channel)
+            val subs = player.owner?.subscribers.orEmpty()
+            if (subs.isNotEmpty()) add("$subs subscribers")
             if (app.showDislikes && dislikes > 0L) add("${formatCount(dislikes)} dislikes")
             if (blocked > 0) add("$blocked blocked")
             if (skips > 0) add("$skips skipped")
@@ -551,6 +573,80 @@ private fun WatchPanel(
             )
         }
 
+        // The channel row: who made it on the left, what you can do with it on
+        // the right. Every one of these is the page's own control, tapped for
+        // real — YouTube refuses a JavaScript click, so the host dispatches the
+        // touch (see WebEngine.tap).
+        Row(
+            Modifier.fillMaxWidth().padding(top = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val owner = player.owner
+            Box(
+                Modifier
+                    .size(38.dp)
+                    .clip(CircleShape)
+                    .background(ZeroPalette.Raised)
+                    .clickable(onClick = onChannel),
+            ) {
+                if (owner != null && owner.avatar.isNotEmpty()) {
+                    Thumb(owner.avatar, Modifier.fillMaxSize())
+                } else {
+                    Icon(
+                        Icons.Filled.Person,
+                        contentDescription = "Channel",
+                        tint = ZeroPalette.Muted,
+                        modifier = Modifier.align(Alignment.Center).size(20.dp),
+                    )
+                }
+            }
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Text(
+                    text = owner?.name?.ifBlank { player.channel }.orEmpty().ifBlank { "Channel" },
+                    style = MaterialTheme.typography.titleSmall,
+                    color = ZeroPalette.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.clickable(onClick = onChannel),
+                )
+                if (owner != null && owner.subscribers.isNotEmpty()) {
+                    Text(
+                        text = "${owner.subscribers} subscribers",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ZeroPalette.Muted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            SubscribePill(subscribed = owner?.subscribed == true, onClick = onSubscribe)
+        }
+
+        Row(
+            Modifier.fillMaxWidth().padding(top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MutedAction(
+                icon = Icons.Filled.ThumbUp,
+                label = if (player.likes.likes > 0L) formatCount(player.likes.likes) else "Like",
+                active = player.likes.liked,
+                onClick = onLike,
+            )
+            MutedAction(
+                icon = Icons.Filled.ThumbDown,
+                label = null,
+                active = player.likes.disliked,
+                onClick = onDislike,
+            )
+            MutedAction(
+                icon = Icons.Filled.Share,
+                label = "Share",
+                active = false,
+                onClick = onShare,
+            )
+            Spacer(Modifier.weight(1f))
+        }
+
         Row(
             Modifier
                 .fillMaxWidth()
@@ -561,6 +657,38 @@ private fun WatchPanel(
             ZeroChip("Comments", false, onComments, Icons.AutoMirrored.Filled.Comment)
             ZeroChip("Audio only", false, onAudioOnly, Icons.Filled.Headphones)
             ZeroChip("Details", false, onDetails, Icons.Filled.Info)
+        }
+    }
+}
+
+/** One icon-plus-optional-count action, tinted to say whether it is on. */
+@Composable
+private fun MutedAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String?,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(999.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            icon,
+            contentDescription = label,
+            tint = if (active) ZeroPalette.Accent else ZeroPalette.Muted,
+            modifier = Modifier.size(20.dp),
+        )
+        if (!label.isNullOrEmpty()) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) ZeroPalette.Accent else ZeroPalette.Muted,
+                modifier = Modifier.padding(start = 6.dp),
+            )
         }
     }
 }

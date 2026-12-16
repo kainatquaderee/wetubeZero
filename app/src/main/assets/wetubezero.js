@@ -126,6 +126,368 @@
     return m ? m[1] : '';
   }
 
+  /** Channel-page URL shapes: /@handle, /channel/ID, /c/name, /user/name. */
+  function isChannelPage() {
+    return /^\/(?:@|channel\/|c\/|user\/)/.test(location.pathname);
+  }
+
+  /**
+   * Which of our screens this document is.
+   *
+   * The host cannot tell from the video id alone: a channel page has no `v=`,
+   * and the id is sticky, so a watch screen used to stay on top of a channel the
+   * user had navigated to. This is the signal that takes it down.
+   */
+  function pageKind() {
+    if (shortsId()) return 'shorts';
+    if (/^\/watch/.test(location.pathname)) return 'watch';
+    if (isChannelPage()) return 'channel';
+    return 'browse';
+  }
+
+  /**
+   * Whether the Short on screen is parked rather than playing.
+   *
+   * A swipe slides the carousel and moves the URL onto the next item, but the
+   * handover only finishes while the document has a recent gesture of its own:
+   * past that the player is left off the viewport, so the item that fills the
+   * window shows a still frame and the touch that fixes it can come from
+   * anywhere. There is no element to aim at while it is parked — the player's
+   * own rect is the one that moved — which is why the host, not this side,
+   * makes the touch.
+   */
+  function shortsParked() {
+    if (!shortsId()) return false;
+    var p = player();
+    if (p && p.getPlayerState && p.getPlayerState() === 1) return false;
+    var v = document.querySelector('video');
+    if (!v) return false;
+    var r = v.getBoundingClientRect();
+    return r.bottom < 120 || r.top > window.innerHeight - 120;
+  }
+
+  // -------------------------------------------------------------------- owner
+
+  /** The channel bar the watch page draws under its picture. */
+  function channelBar() {
+    return document.querySelector('yt-channel-bar-header-view-model') ||
+      document.querySelector('yt-compact-channel-bar-view-model') ||
+      document.querySelector('ytm-slim-video-information-renderer');
+  }
+
+  function subscribeButton() {
+    return document.querySelector('yt-subscribe-button-view-model button') ||
+      document.querySelector('button[aria-label^="Subscribe to" i]') ||
+      document.querySelector('button[aria-label*="ubscribe" i]');
+  }
+
+  /** True when the page's own subscribe control is in its "subscribed" state. */
+  function subscribedState() {
+    var b = subscribeButton();
+    if (!b) return false;
+    var label = String(b.getAttribute('aria-label') || '').toLowerCase();
+    var text = String(b.textContent || '').trim().toLowerCase();
+    return /unsubscribe/.test(label) || text === 'subscribed' || /unsubscribe/.test(text);
+  }
+
+  /**
+   * Who owns the video: name, subscriber count and avatar.
+   *
+   * All three come out of the channel bar's `aria-label` and its avatar image.
+   * The old selectors (`#owner #channel-name a`) are legacy desktop markup the
+   * mobile watch page no longer ships, which is why our panel used to show no
+   * channel at all.
+   */
+  function owner() {
+    var bar = channelBar();
+    if (!bar) return null;
+    var label = String(bar.getAttribute('aria-label') || '').trim();
+    var name = label;
+    var subs = '';
+    var m = /^(.*?)\s+([\d.,]+[KMB]?)\s+subscribers?/i.exec(label);
+    if (m) { name = m[1].trim(); subs = m[2]; }
+    var img = bar.querySelector('img[src]');
+    return {
+      name: name,
+      subscribers: subs,
+      avatar: (img && img.getAttribute('src')) || '',
+      subscribed: subscribedState(),
+    };
+  }
+
+  /** The first control whose aria-label matches, scoped when a root is given. */
+  function buttonByLabel(re, root) {
+    var scope = root || document;
+    var bs = scope.querySelectorAll('button[aria-label], [role="button"][aria-label]');
+    for (var i = 0; i < bs.length; i++) {
+      if (re.test(String(bs[i].getAttribute('aria-label') || ''))) return bs[i];
+    }
+    return null;
+  }
+
+  /** The watch page's own like / dislike / share / more controls. */
+  function actionButtons(root) {
+    var out = { like: null, dislike: null, share: null, more: null };
+    var bs = (root || document).querySelectorAll('button[aria-label], [role="button"][aria-label]');
+    for (var i = 0; i < bs.length; i++) {
+      var b = bs[i];
+      var l = String(b.getAttribute('aria-label') || '').toLowerCase();
+      if (!out.like && /^(like this video|remove like|unlike)/.test(l)) out.like = b;
+      else if (!out.dislike && /^(dislike this video|remove dislike)/.test(l)) out.dislike = b;
+      else if (!out.share && /^share/.test(l)) out.share = b;
+      else if (!out.more && /^(more actions|more)$/.test(l)) out.more = b;
+    }
+    return out;
+  }
+
+  function likeState() {
+    var a = actionButtons();
+    var l = a.like ? String(a.like.getAttribute('aria-label') || '').toLowerCase() : '';
+    var d = a.dislike ? String(a.dislike.getAttribute('aria-label') || '').toLowerCase() : '';
+    var count = 0;
+    var m = /along with ([\d,]+)/.exec(l);
+    if (m) count = parseInt(m[1].replace(/,/g, ''), 10) || 0;
+    function on(b) {
+      if (!b) return false;
+      var cls = String(b.className || '');
+      return b.getAttribute('aria-pressed') === 'true' ||
+        /--toggled|--activated|--selected/.test(cls);
+    }
+    return {
+      likes: count,
+      liked: on(a.like) || /^(remove like|unlike)/.test(l),
+      disliked: on(a.dislike) || /^remove dislike/.test(d),
+    };
+  }
+
+  /**
+   * The centre of a named control, in CSS px, for the host to tap for real.
+   *
+   * A JavaScript `.click()` is not a user gesture, so YouTube's handlers refuse
+   * it — a trusted tap opens the comment sheet, `.click()` does nothing. The
+   * measured rect therefore travels back to the host, which dispatches a real
+   * touch through the WebView. Returns "<x>,<y>,<innerWidth>", or ''.
+   *
+   * Everything is hidden with `visibility`, never `display`, so the rects are
+   * still measurable while our own layer is the only thing on screen.
+   */
+  var TARGETS = {
+    channel: function () { return channelBar(); },
+    subscribe: function () { return subscribeButton(); },
+    like: function () { return actionButtons().like; },
+    dislike: function () { return actionButtons().dislike; },
+    share: function () { return actionButtons().share; },
+    more: function () { return actionButtons().more; },
+    'shorts-channel': function () {
+      return document.querySelector('yt-reel-channel-bar-view-model a') ||
+        document.querySelector('yt-reel-channel-bar-view-model');
+    },
+    'shorts-subscribe': function () {
+      return document.querySelector(
+        'yt-reel-channel-bar-view-model yt-subscribe-button-view-model button'
+      ) || subscribeButton();
+    },
+    'shorts-comments': function () {
+      var rail = document.querySelector('reel-action-bar-view-model');
+      return buttonByLabel(/^comments?\b|open comments/i, rail || document);
+    },
+  };
+
+  function rectOf(el) {
+    if (!el) return '';
+    var r = el.getBoundingClientRect();
+    if (!r.width || !r.height) return '';
+    return Math.round(r.left + r.width / 2) + ',' +
+      Math.round(r.top + r.height / 2) + ',' + window.innerWidth;
+  }
+
+  var borrowed = null;
+  var borrowTimer = 0;
+
+  /** Put a borrowed control back where it came from. Safe to call any time. */
+  function unborrow() {
+    if (borrowTimer) { clearTimeout(borrowTimer); borrowTimer = 0; }
+    var b = borrowed;
+    borrowed = null;
+    if (!b) return;
+    try {
+      if (b.next && b.next.parentNode === b.parent) b.parent.insertBefore(b.el, b.next);
+      else b.parent.appendChild(b.el);
+      b.el.style.pointerEvents = '';
+    } catch (_) {}
+    var host = document.getElementById('__wz_borrow');
+    if (host && host.parentNode) host.parentNode.removeChild(host);
+  }
+
+  /**
+   * The centre of a control, borrowed into the open when it cannot be reached
+   * where it lives.
+   *
+   * Our own layer stands exactly where YouTube's controls live: the watch page's
+   * like / dislike / share row sits behind the native panel, and `wz-channel`
+   * hides the channel header. A tap aimed at the control's real position
+   * therefore lands on whatever is painted over it — the "ambient topbar", the
+   * panel — and is lost. `visibility:hidden` controls are not hit-testable at
+   * all. JavaScript `.click()` is refused by YouTube (it is not a user gesture),
+   * so the control itself is moved into an invisible fixed host for the second it
+   * takes the host to aim and tap, then moved back untouched.
+   *
+   * `opacity:0` is the one state that is invisible *and* still hit-testable; the
+   * host takes no pointer events of its own, so nothing else is blocked.
+   */
+  function aimedAt(el) {
+    if (!el) return '';
+    var r = el.getBoundingClientRect();
+    var top = document.elementFromPoint(
+      Math.round(r.left + r.width / 2), Math.round(r.top + r.height / 2));
+    if (r.width && r.height && top && (top === el || el.contains(top))) {
+      return rectOf(el);
+    }
+    unborrow();
+    var host = document.createElement('div');
+    host.id = '__wz_borrow';
+    host.setAttribute('aria-hidden', 'true');
+    host.style.cssText = 'position:fixed;left:0;top:0;width:' + window.innerWidth +
+      'px;height:120px;opacity:0;pointer-events:none;z-index:2147483647;';
+    borrowed = { el: el, parent: el.parentNode, next: el.nextSibling };
+    el.style.pointerEvents = 'auto';
+    host.appendChild(el);
+    document.body.appendChild(host);
+    var out = rectOf(el);
+    if (!out) { unborrow(); return ''; }
+    // The host taps within a few milliseconds; this is only a safety net for a
+    // control left out of place by a document that changed under us.
+    borrowTimer = setTimeout(unborrow, 1500);
+    return out;
+  }
+
+  function targetRect(name) {
+    var pick = TARGETS[String(name)];
+    return pick ? aimedAt(pick()) : '';
+  }
+
+  /**
+   * Everything the native channel screen needs from the page's own header.
+   *
+   * Only leaf nodes count. The mobile header nests each metadata row inside
+   * itself (the "@handle" span contains a span, `...more` repeats three times),
+   * so walking every node double-counts. The header also has no subscriber row
+   * — m.youtube.com shows "@handle" and "N videos" — so `subscribers` stays ''
+   * unless a leaf actually carries one (`yt-attribution-view-model` is NO good:
+   * the only one on a channel page is the description attribution).
+   */
+  /**
+   * `ytInitialData`'s own copy of the channel header.
+   *
+   * The DOM copy is not always complete: the avatar `<img>` is filled in by the
+   * page's lazy loader once the header is on screen, and `wz-channel` hides it,
+   * which leaves an empty `src` forever. The data model has the same URL from the
+   * start, so it is the fallback for every field the DOM did not give.
+   */
+  function headerModel() {
+    try {
+      var r = window.ytInitialData && window.ytInitialData.header &&
+        window.ytInitialData.header.pageHeaderRenderer;
+      var c = r && r.content;
+      return (c && c.pageHeaderViewModel) || null;
+    } catch (_) { return null; }
+  }
+
+  function channelPageInfo() {
+    if (!isChannelPage()) return null;
+    var root = document.querySelector('yt-page-header-renderer') ||
+      document.querySelector('yt-page-header-portal') || document;
+    var h1 = root.querySelector('h1.dynamicTextViewModelH1') || root.querySelector('h1');
+    var name = ((h1 && (h1.getAttribute('aria-label') || h1.textContent)) || '').trim();
+    name = name.replace(/,\s*verified\s*$/i, '').trim();
+    var handle = '';
+    var videos = '';
+    var subscribers = '';
+    var seen = {};
+    var leaves = root.querySelectorAll('span, h2, h3');
+    for (var i = 0; i < leaves.length; i++) {
+      var el = leaves[i];
+      if (el.children.length) continue;
+      var t = (el.textContent || '').trim();
+      if (!t || seen[t]) continue;
+      seen[t] = 1;
+      if (!handle && t.charAt(0) === '@') handle = t;
+      else if (!videos && /^(?:\d[\d.,]*|[A-Za-z]+)\s+videos?$/i.test(t)) videos = t;
+      else if (!subscribers && /subscribers?$/i.test(t)) subscribers = t;
+    }
+    if (!handle) {
+      var a = root.querySelector('a[href^="/@"]');
+      if (a) handle = String(a.getAttribute('href') || '').replace(/^\//, '');
+    }
+    var img = root.querySelector('yt-avatar-shape img[src]') ||
+      root.querySelector('img[src*="yt3"]');
+    var avatar = (img && img.getAttribute('src')) || '';
+    // The data model fills in whatever the hidden header could not, and its
+    // avatar list runs smallest first (s72, s120, s160), so the last is sharpest.
+    var m = headerModel();
+    if (m) {
+      try {
+        if (!name) name = String(dig(m, 'title', 'dynamicTextViewModel', 'text', 'content') || '').trim();
+      } catch (_) {}
+      try {
+        var rows = dig(m, 'metadata', 'contentMetadataViewModel', 'metadataRows') || [];
+        for (var ri = 0; ri < rows.length; ri++) {
+          var parts = rows[ri].metadataParts || [];
+          for (var pi = 0; pi < parts.length; pi++) {
+            var ct = String(dig(parts[pi], 'text', 'content') || '').trim();
+            if (!ct || seen[ct]) continue;
+            seen[ct] = 1;
+            if (!handle && ct.charAt(0) === '@') handle = ct;
+            else if (!videos && /^(?:\d[\d.,]*|[A-Za-z]+)\s+videos?$/i.test(ct)) videos = ct;
+            else if (!subscribers && /subscribers?$/i.test(ct)) subscribers = ct;
+          }
+        }
+      } catch (_) {}
+      if (!avatar) {
+        try {
+          var srcs = dig(m, 'image', 'decoratedAvatarViewModel', 'avatar',
+            'avatarViewModel', 'image', 'sources') || [];
+          if (srcs.length) avatar = String(srcs[srcs.length - 1].url || '');
+        } catch (_) {}
+      }
+    }
+    return {
+      name: name,
+      handle: handle,
+      subscribers: subscribers,
+      videos: videos,
+      avatar: avatar,
+      subscribed: subscribedState(),
+    };
+  }
+
+  /**
+   * A nested value, or undefined, without a try/catch at every step.
+   *
+   * The header model is deep and every level is optional, depending on which
+   * shape of channel page it is.
+   */
+  function dig(o) {
+    for (var i = 1; i < arguments.length && o != null; i++) o = o[arguments[i]];
+    return o;
+  }
+
+  /** Everything the native short screen needs: title, channel, subscribe. */
+  function shortsInfo() {
+    if (!shortsId()) return null;
+    var bar = document.querySelector('yt-reel-channel-bar-view-model');
+    var titleEl = document.querySelector('yt-shorts-video-title-view-model');
+    var label = bar ? bar.querySelector('yt-core-attributed-string, span') : null;
+    var img = bar ? bar.querySelector('img[src]') : null;
+    return {
+      videoId: shortsId(),
+      title: ((titleEl && titleEl.textContent) || '').trim(),
+      channel: ((label && label.textContent) || '').trim(),
+      avatar: (img && img.getAttribute('src')) || '',
+      subscribed: subscribedState(),
+    };
+  }
+
   function title() {
     var el = document.querySelector(
       'h1.ytd-watch-metadata yt-formatted-string, #title h1, .ytp-title-link, ' +
@@ -224,8 +586,14 @@
        screen and our chrome gets out of the way. */
     'html.wz-shorts ytm-header-bar,html.wz-shorts #header-bar,',
     'html.wz-shorts ytm-mobile-topbar-renderer,html.wz-shorts ytm-pivot-bar-renderer,',
-    'html.wz-shorts ytm-bottom-navigation,html.wz-shorts ytm-masthead{display:none !important}',
+    'html.wz-shorts ytm-bottom-navigation,html.wz-shorts ytm-masthead,',
+    'html.wz-shorts yt-top-bar-view-model,html.wz-shorts ytm-home-logo',
+    '{display:none !important}',
     'html.wz-shorts body{padding-bottom:0 !important}',
+    /* The rail itself is YouTube's, and it is kept for that reason: like,
+       comment, save, share and remix all behave exactly as they do in the app
+       because it is the app's own component. Only its colour changes. */
+    'html.wz-shorts reel-action-bar-view-model{color:#F2F2F5 !important}',
 
     /* COMMENTS — YouTube's own sheet, promoted to a screen.
        This is the real comment UI: post, like, dislike, replies, sorting. The
@@ -321,6 +689,19 @@
     'html.wz-native .ytp-cued-thumbnail-overlay{opacity:1 !important}',
     'html.wz-native .ytp-large-play-button{opacity:0 !important;pointer-events:auto !important}',
 
+    /* CHANNEL — YouTube's header is replaced by ours, its tab row is kept.
+       Only `yt-page-header-renderer` goes: our native screen draws the avatar,
+       the name and the Subscribe pill instead. The tab row below it STAYS and is
+       only recoloured — it is already a working control that switches tabs on a
+       real touch, so re-drawing it natively would buy nothing but a broken tab
+       strip. The 48px spacer `ytm-app` reserves for the topbar (which this page
+       does not render) is dropped so the tabs sit right under our header. */
+    'html.wz-channel ytm-app{padding-top:0 !important}',
+    'html.wz-channel yt-page-header-renderer{display:none !important}',
+    'html.wz-channel .ytTabShapeTab{color:#9A9AA5 !important}',
+    'html.wz-channel yt-tab-shape[aria-selected="true"] .ytTabShapeTab{color:#F2F2F5 !important}',
+    'html.wz-channel .ytTabShapeTabBarSelected{background:#FF2B4E !important;height:2px !important}',
+
     /* A little polish on the surfaces we keep. */
     '.wz-ryd{margin-left:6px;font-size:1.3rem;font-weight:500;opacity:.9}',
     '#wz-toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);',
@@ -396,6 +777,9 @@
     root.classList.toggle('wz-watch', state.mode === 'WATCH');
     root.classList.toggle('wz-mini', state.mode === 'MINI');
     root.classList.toggle('wz-audio', state.mode === 'AUDIO' || state.audioOnly || state.bgAudioOnly);
+    // The channel screen is our chrome over the page's grid, so the page's own
+    // header row goes and its tab row stays.
+    root.classList.toggle('wz-channel', isChannelPage());
     // Our transport replaces YouTube's only on the watch screen, and only when
     // the user has kept the premium chrome on.
     root.classList.toggle(
@@ -499,12 +883,36 @@
     try { v.playbackRate = rate; state.speed = rate; } catch (_) {}
   }
 
+  /**
+   * YouTube's player API takes level names ('tiny', 'small', 'medium', 'large',
+   * 'hd720' …), never pixel heights, and the set it accepts depends on the
+   * video. The height is therefore resolved against the levels this video
+   * actually offers; a height it does not offer is left alone rather than
+   * guessed at. 0 is the user's "Auto", which is a level name in its own right.
+   */
   function setQuality(height) {
     var p = player();
-    if (!p || !height) return;
+    if (!p) return;
+    var level = '';
+    if (!height) {
+      level = 'auto';
+    } else {
+      var data = [];
+      try { data = p.getAvailableQualityData() || []; } catch (_) {}
+      var want = String(height);
+      for (var i = 0; i < data.length; i++) {
+        var q = data[i] || {};
+        if (q.isPlayable === false) continue;
+        if (String(q.qualityLabel || '').replace(/[^0-9]/g, '') === want) {
+          level = q.quality;
+          break;
+        }
+      }
+      if (!level) return;
+    }
     try {
-      if (typeof p.setPlaybackQualityRange === 'function') p.setPlaybackQualityRange(height, height);
-      else if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality(height);
+      if (typeof p.setPlaybackQualityRange === 'function') p.setPlaybackQualityRange(level, level);
+      else if (typeof p.setPlaybackQuality === 'function') p.setPlaybackQuality(level);
     } catch (_) {}
   }
 
@@ -556,6 +964,57 @@
   function postRelated() {
     if (shortsId()) return;
     post({ type: 'related', videoId: currentVideoId(), items: related() });
+  }
+
+  /**
+   * Open a video our native rail picked, without throwing the document away.
+   *
+   * `loadUrl` on the host is a new document: YouTube boots its whole watch page
+   * again and a two-to-four second wait comes with it. The page already holds a
+   * link to every row the rail shows — [related] reads the same nodes — and
+   * clicking that link is an in-page navigation, so the document, its router and
+   * its `<video>` all survive. That is what makes opening a related video feel
+   * like the phone app rather than a web page.
+   *
+   * A synthetic click is untrusted, which is exactly right here: Chrome gates
+   * *activation* on a real gesture — the POST behind a like or a subscribe — but
+   * an anchor's own navigation handler has no such check. Playback is a separate
+   * problem and the host already solves it: it remembers the id and taps the
+   * player itself once the page reports the new video.
+   *
+   * Returns 'spa' when a link was clicked, 'load' when the rail held none and
+   * the document had to be navigated outright instead — the old behaviour, and
+   * the only thing that works on a cold start or for a link from another app.
+   */
+  function openVideo(id) {
+    if (!id) return 'none';
+    // Only a watch document has a player worth keeping and a rail to hop
+    // through. Everywhere else — a cold start on Home, a Shorts feed, a channel
+    // page — the document is navigated outright, which is what this always did.
+    if (!currentVideoId() || shortsId()) {
+      location.href = '/watch?v=' + encodeURIComponent(id);
+      return 'load';
+    }
+    var host = document.querySelector('ytm-single-column-watch-next-results-renderer') ||
+      document.querySelector('ytm-item-section-renderer');
+    if (host) {
+      var links = host.querySelectorAll('a[href*="/watch?v="]');
+      var pick = null;
+      for (var i = 0; i < links.length; i++) {
+        var m = /[?&]v=([^&]+)/.exec(links[i].getAttribute('href') || '');
+        if (!m || m[1] !== id) continue;
+        if (!pick) pick = links[i];
+        // A row carries several links to the same video (thumbnail, title,
+        // byline). Prefer one with a real box: that is the anchor a finger
+        // would have landed on, and the one wired to the row's handler.
+        if (links[i].getBoundingClientRect().width > 0) { pick = links[i]; break; }
+      }
+      if (pick) { pick.click(); return 'spa'; }
+    }
+    // Relative on purpose: it resolves against whatever YouTube origin the
+    // document is on rather than assuming one.
+    location.href = '/watch?v=' + encodeURIComponent(id);
+    return 'load';
   }
 
   /**
@@ -775,6 +1234,13 @@
       case 'sponsor': state.sponsorSegments = Array.isArray(arg) ? arg : []; state.lastSegmentIdx = -1; return true;
       case 'dislikes': injectDislike(arg); return true;
       case 'related': postRelated(); return true;
+      // "Where is this control, in CSS px?" — the host relays a real touch to
+      // the answer, because a JavaScript `.click()` is not a user gesture and
+      // YouTube's handlers refuse it.
+      case 'target': return targetRect(String(arg || ''));
+      // The rail's own navigation: click the page's link when it has one, so
+      // the document survives; navigate outright when it does not. See openVideo.
+      case 'open': return openVideo(String(arg || ''));
       case 'comments': return comments(String(arg || 'open'));
       case 'recordStart': return recordStart(String(arg || 'video'));
       case 'recordStop': return recordStop();
@@ -942,6 +1408,28 @@
 
   var lastVideoId = '';
 
+  /** The parked Short last reported, when, and the least silence between two. */
+  var stallId = '';
+  var stallAt = 0;
+  var STALL_REPORT_MS = 1500;
+
+  /**
+   * Tells the host when the Short on screen is parked, so it can supply the one
+   * thing that ends a stall: a real touch ([shortsParked] says why).
+   *
+   * Reported again while it lasts, because the first touch may have landed a
+   * moment too early; the host is what keeps that from being a tap a second.
+   */
+  function reportStall() {
+    var id = shortsId();
+    if (!id || !shortsParked()) return;
+    var now = Date.now();
+    if (id === stallId && now - stallAt < STALL_REPORT_MS) return;
+    stallId = id;
+    stallAt = now;
+    post({ type: 'shorts-stall', videoId: id });
+  }
+
   function report() {
     var v = video();
     var id = currentVideoId();
@@ -970,14 +1458,31 @@
       }, 1200);
     }
     var p = player();
+    // YouTube's own player drops back to 1x when it swaps the media source
+    // under a running video, and nothing on our side is listening for that.
+    // The chosen speed is a setting, so it is re-asserted instead of silently
+    // lost. setSpeed keeps state.speed in step, so this never fights the
+    // hold-for-2x press (which sets both) and never touches 1x or an advert.
+    if (v && state.speed && state.speed !== 1 && !v.ended &&
+      v.playbackRate !== state.speed &&
+      !(p && p.classList.contains('ad-showing'))) {
+      setSpeed(state.speed);
+    }
     // A recording belongs to the video it was started on. YouTube's own Next
     // ends it, or the file would hold two videos and the gap between them.
     if (rec && !rec.stopping && (!v || v.ended || rec.videoId !== id)) recordStop();
+    // Which of our screens this document is. The host cannot infer it: the
+    // video id is sticky, so without this it used to keep the watch screen on
+    // top of a channel the user had navigated to.
+    var kind = pageKind();
     post({
       type: 'state',
+      kind: kind,
       videoId: id,
       title: title(),
       channel: channel(),
+      owner: owner(),
+      likes: likeState(),
       time: v ? v.currentTime : 0,
       duration: v && isFinite(v.duration) ? v.duration : 0,
       paused: v ? v.paused : true,
@@ -986,6 +1491,14 @@
       speed: v ? v.playbackRate : state.speed,
       captions: state.captions,
     });
+    if (kind === 'channel') {
+      var info = channelPageInfo();
+      if (info) post({ type: 'channel', info: info });
+    } else if (kind === 'shorts') {
+      var sinfo = shortsInfo();
+      if (sinfo) post({ type: 'short', info: sinfo });
+      reportStall();
+    }
   }
 
   // --------------------------------------------------------------------- boot

@@ -144,7 +144,8 @@
         <div class="mode"><b>MINI</b><span>The page's own player pinned into a corner with a small native strip underneath. The same element that was playing full-screen, so it never restarts or buffers.</span></div>
         <div class="mode"><b>AUDIO</b><span>The page's picture goes down and our music screen comes up; the same audio keeps playing.</span></div>
         <div class="mode"><b>FULLSCREEN</b><span>Landscape, system bars hidden, the picture filling the width.</span></div>
-        <div class="mode"><b>SHORTS · COMMENTS · DETAILS</b><span>Pages handed over to YouTube entirely — the vertical Shorts player, the comment sheet, the description — each with one floating <b>Player</b> pill as the way back.</span></div>
+        <div class="mode"><b>CHANNEL</b><span>YouTube's channel page under our own back bar and header — avatar, name, handle, subscriber count — with a native Subscribe pill and the shared bottom tabs.</span></div>
+        <div class="mode"><b>SHORTS · COMMENTS · DETAILS</b><span>Pages handed over to YouTube entirely — the vertical Shorts player, the comment sheet, the description — each with one floating <b>Back</b> pill as the way back.</span></div>
       </div>
 
       <div class="grid c3" style="margin-top:26px">
@@ -231,12 +232,20 @@
           <p>A saved file plays in a native media3 player, with no network and without touching the WebView. A download you cannot play is not a download.</p>
         </div>
         <div class="card">
+          <h3>Channel pages</h3>
+          <p>The real channel page with our own back bar and header over it — avatar, name, handle and counts, plus a native Subscribe pill. Only the tab row is recoloured; every control underneath is still YouTube's, tapped for real.</p>
+        </div>
+        <div class="card">
+          <h3>Snappy by construction</h3>
+          <p>Tapping an Up-next video is a hop inside the document, not a page load: the video, its router and its player all survive. Thumbnails are cached to disk as their original JPEG bytes, and the first dozen are warmed as soon as the rail arrives.</p>
+        </div>
+        <div class="card">
           <h3>Shorts</h3>
           <p>A first-class screen: the vertical player, the action rail and the comment sheet — YouTube's own, untouched. A shared Short opens as a Short rather than being letterboxed into 16:9.</p>
         </div>
         <div class="card">
           <h3>Comments + details</h3>
-          <p>The comment sheet and the description open as full screens over the feed, with one Player pill back. Read, sort, like and reply work exactly as they do on YouTube.</p>
+          <p>The comment sheet and the description open as full screens over the feed, with one Back pill to return. Read, sort, like and reply work exactly as they do on YouTube.</p>
         </div>
         <div class="card">
           <h3>Fullscreen</h3>

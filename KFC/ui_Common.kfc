@@ -24,4 +24,26 @@
       </root>
     </mxGraphModel>
   </diagram>
+  <diagram id="d2eac2365" name="SubscribePill — the page&#x27;s own control, mirrored">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="740" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="s" value="SubscribePill(subscribed, onClick)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="40" width="420" height="50" as="geometry" /></mxCell>
+        <mxCell id="d1" value="subscribed ?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1"><mxGeometry x="55" y="160" width="220" height="110" as="geometry" /></mxCell>
+        <mxCell id="p1" value="&quot;Subscribed&quot;&amp;lt;br&amp;gt;container = Raised&amp;lt;br&amp;gt;content   = Muted" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="470" y="140" width="300" height="80" as="geometry" /></mxCell>
+        <mxCell id="p2" value="&quot;Subscribe&quot;&amp;lt;br&amp;gt;container = Text&amp;lt;br&amp;gt;content   = Canvas" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="470" y="250" width="300" height="80" as="geometry" /></mxCell>
+        <mxCell id="p3" value="Box  clip RoundedCornerShape(999dp), background(container)&amp;lt;br&amp;gt;     clickable(onClick), padding(horizontal 16dp, vertical 8dp)&amp;lt;br&amp;gt;  Text(label, labelLarge, SemiBold, color = content)" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="370" width="580" height="110" as="geometry" /></mxCell>
+        <mxCell id="e" value="White when unsubscribed, quiet when not" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="540" width="430" height="50" as="geometry" /></mxCell>
+        <mxCell id="n1" value="The pill is ours, the action is not: onClick reaches&amp;lt;br&amp;gt;YouTube&#x27;s own subscribe through engine.tap. It is&amp;lt;br&amp;gt;white-out-when-unsubscribed to match the page&#x27;s own&amp;lt;br&amp;gt;button, so the mirror does not read as a second&amp;lt;br&amp;gt;control." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="640" y="370" width="450" height="170" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="s" target="d1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="YES" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d1" target="p1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="NO" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p1" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p2" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p3" target="e"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="ui/Common.kt — the one pill the watch panel and the channel header share" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
 </mxfile>
