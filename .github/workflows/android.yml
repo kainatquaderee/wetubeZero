@@ -304,8 +304,17 @@ jobs:
 
             **${{ steps.assets.outputs.apk }}** is signed with the wetubeZero release
             key, 16 KB aligned, and built from tag `${{ github.ref_name }}`.
-            Verify it against `SHA256SUMS.txt` before installing.
+            Verify it against `SHA256SUMS.txt` before installing. Android 8.0
+            (SDK 26) or newer.
 
             ```sh
             adb install -r ${{ steps.assets.outputs.apk }}
+            ```
+
+            `-r` only upgrades an install that carries the same signing key. A debug
+            build from this repository is signed with the debug key instead, so it has
+            to be removed first — which also deletes the app's downloads:
+
+            ```sh
+            adb uninstall dev.wetube.zero && adb install ${{ steps.assets.outputs.apk }}
             ```

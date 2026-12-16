@@ -353,8 +353,11 @@ the `android` job reporting that signing material was present, so tagging a fork
 the secrets skips the release instead of failing on a missing artifact.
 
 Android will not install an update signed with a different key, so the keystore is the
-one thing that must never be lost: back it up, and keep it out of git. A local command
-line signs with the same identity through `keystore.properties`.
+one thing that must never be lost: back it up, and keep it out of git. It is also why a
+device carrying a debug build has to uninstall (`adb uninstall dev.wetube.zero`, which
+also deletes the app's downloads) before the first release APK goes on, and why every
+release after that installs straight over the last. A local command line signs with the
+same identity through `keystore.properties`.
 
 ---
 
