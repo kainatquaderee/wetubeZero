@@ -486,7 +486,9 @@ fun ZeroRoot(
         // The one place a native transport earns its keep: the page is parked
         // behind a native screen, and the user should not have to leave it to
         // pause or go back to the video.
-        if (overlay != null && player.hasVideo) {
+        // Not over the offline screen: that screen has its own transport, and the
+        // page behind it is parked precisely so the two never sound at once.
+        if (overlay != null && offlinePath == null && player.hasVideo) {
             Box(Modifier.align(Alignment.BottomCenter).padding(bottom = Bars.Bottom)) {
                 NowPlayingBar(
                     player = player,

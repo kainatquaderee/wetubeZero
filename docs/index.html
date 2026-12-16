@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>wetubeZero — YouTube in Android's WebView, with the ad blocker built in</title>
+<meta name="description" content="wetubeZero is an Android YouTube client that runs the real YouTube web app inside the system WebView, so YouTube's own JavaScript negotiates the streams — with ad blocking, SponsorBlock, background audio, a floating player, downloads and a native offline player on top.">
+<meta name="theme-color" content="#0B0B0F">
+<meta property="og:title" content="wetubeZero">
+<meta property="og:description" content="The real YouTube web app in Android's WebView — with ad blocking, SponsorBlock, background audio, downloads and offline playback on top.">
+<meta property="og:type" content="website">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 108 108" aria-hidden="true">
+        <rect width="108" height="108" rx="24" fill="#15151B"/>
+        <rect x="14" y="32" width="80" height="44" rx="11" fill="#FF2B4E"/>
+        <path d="M47 42 l20 12 l-20 12 z" fill="#FFFFFF"/>
+      </svg>
+      <span>wetubeZero</span>
+    </a>
+    <nav class="links">
+      <a href="#engine">Why</a>
+      <a href="#features">Features</a>
+      <a href="#screens">Screens</a>
+      <a href="#limits">Limits</a>
+      <a href="#build">Build</a>
+      <a class="gh" href="https://github.com/kainatquaderee/wetubeZero">Source</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+
+  <div class="hero">
+    <div class="wrap">
+      <div>
+        <span class="eyebrow">Android · Kotlin · system WebView</span>
+        <h1>YouTube's own player.<br><em>Our</em> everything else.</h1>
+        <p class="lede">
+          wetubeZero runs the real YouTube web app inside Android's system <strong>WebView</strong>,
+          so YouTube's own JavaScript mints the streaming tokens that broke every native
+          extractor. On top of it sit the parts YouTube doesn't give you: an
+          <strong>ad blocker at the request layer</strong>, SponsorBlock, dislike counts,
+          background audio, a floating player, and downloads that play back offline in a
+          native media3 player.
+        </p>
+
+        <div class="cta">
+          <a class="btn primary" href="#build">Build it</a>
+          <a class="btn ghost" href="https://github.com/kainatquaderee/wetubeZero">Source on GitHub</a>
+          <a class="btn ghost" href="#screens">See the screens</a>
+        </div>
+
+        <ul class="facts">
+          <li>minSdk 26</li>
+          <li>one WebView, never destroyed</li>
+          <li>no servers of ours</li>
+          <li>WebM downloads</li>
+          <li>Compose shell</li>
+          <li>busybox-free, 0 telemetry</li>
+        </ul>
+      </div>
+
+      <div class="stack">
+        <div class="phone side">
+          <img src="img/home.jpg" width="640" height="1422" alt="The home feed with a badge counting the requests the ad blocker answered">
+        </div>
+        <div class="phone mid">
+          <img src="img/watch.jpg" width="640" height="1422" alt="The watch screen: the picture with our transport overlay, dislike count and Up next">
+        </div>
+        <div class="phone side">
+          <img src="img/audio.jpg" width="560" height="1244" alt="Audio-only mode: our music screen while the page's picture is hidden">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <section id="engine">
+    <div class="wrap">
+      <div class="kicker">The wall</div>
+      <h2>Every native client is fighting the same losing battle</h2>
+      <p class="section-lede">
+        The old wetube drove ExoPlayer against stream URLs it extracted itself. That door
+        has been closing for two years.
+      </p>
+
+      <div class="grid c3">
+        <div class="card warn">
+          <span class="tag">the problem</span>
+          <h3>SABR-only streams</h3>
+          <p>
+            YouTube's player response increasingly hands out SABR-only manifests and
+            unsigned URLs. Extract them the classic way and playback breaks — a
+            <code class="inline">403</code>, or a stall with no error at all — in ways no
+            client can stay ahead of, because the thing that changed is on the server.
+          </p>
+        </div>
+        <div class="card good">
+          <span class="tag">the way around</span>
+          <h3>Let the browser negotiate</h3>
+          <p>
+            A WebView loading <code class="inline">m.youtube.com</code> is not an imitation
+            of the YouTube player — it <em>is</em> the YouTube player. The ciphers, the
+            signatures and the PO-tokens are minted by YouTube's own JavaScript, so
+            playback is exactly as healthy as it is in Chrome, and it stays healthy without
+            us tracking anything.
+          </p>
+        </div>
+        <div class="card">
+          <span class="tag">the cost</span>
+          <h3>State lives in the page</h3>
+          <p>
+            Playback state belongs to the page, not to Kotlin. Everything in the app exists
+            to make that boundary invisible: the page reports what it is playing over a
+            one-way bridge, and the host drives it through a command bus. Display modes are
+            CSS classes the host sets on <code class="inline">&lt;html&gt;</code>.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="kicker">Architecture</div>
+      <h2>One WebView, created once, never destroyed</h2>
+      <p class="section-lede">
+        The engine is built at process start and Compose only ever moves and resizes it.
+        So rotating the device, opening Settings, or dropping to the floating player
+        cannot interrupt playback — there is nothing to reload. A foreground
+        <code class="inline">mediaPlayback</code> service with a real MediaSession holds the
+        process (and the page) alive off-screen.
+      </p>
+
+      <div class="modes">
+        <div class="mode"><b>BROWSE</b><span>The feed, with our top bar — search, tabs, and the counter of requests the blocker answered.</span></div>
+        <div class="mode"><b>WATCH</b><span>The picture, with our transport overlay drawn over it: scrubber, play, next/prev, and one gear for everything else.</span></div>
+        <div class="mode"><b>MINI</b><span>The page's own player pinned into a corner with a small native strip underneath. The same element that was playing full-screen, so it never restarts or buffers.</span></div>
+        <div class="mode"><b>AUDIO</b><span>The page's picture goes down and our music screen comes up; the same audio keeps playing.</span></div>
+        <div class="mode"><b>FULLSCREEN</b><span>Landscape, system bars hidden, the picture filling the width.</span></div>
+        <div class="mode"><b>SHORTS · COMMENTS · DETAILS</b><span>Pages handed over to YouTube entirely — the vertical Shorts player, the comment sheet, the description — each with one floating <b>Player</b> pill as the way back.</span></div>
+      </div>
+
+      <div class="grid c3" style="margin-top:26px">
+        <div class="card">
+          <h3>Never letterboxed to 16:9</h3>
+          <p>
+            YouTube's watch page pauses itself when its viewport collapses under roughly
+            260 CSS px — which is exactly what a 16:9 slot for the whole window is. So the
+            window keeps its size and the page letterboxes the picture instead.
+          </p>
+        </div>
+        <div class="card">
+          <h3>A tap the page will accept</h3>
+          <p>
+            A native overlay over the picture means a real touch never reaches YouTube, and
+            never grants the user activation playback needs. So the host dispatches a
+            synthetic tap at the centre of the player, then a forced play — and on the
+            floating player the page arms a short tap guard so it cannot read that tap as
+            "expand".
+          </p>
+        </div>
+        <div class="card">
+          <h3>Top-frame only bridge</h3>
+          <p>
+            The page posts up through <code class="inline">@JavascriptInterface</code> and
+            the host drives down through <code class="inline">window.__wz.cmd()</code>. The
+            page stamps every message as top-frame and the host rejects anything that
+            isn't — without that guard YouTube's embedded frames answer too, and the
+            cross-talk is read as a bad request.
+          </p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="kicker">Feature port</div>
+      <h2>Every feature of the native client, on a web engine</h2>
+      <p class="section-lede">
+        Ported from the wetube phone client — the same list the app itself shows on its
+        About screen, so the claim can be checked without opening the source.
+      </p>
+
+      <div class="grid c4">
+        <div class="card">
+          <h3>Ad blocking</h3>
+          <p>Every request is checked at the WebView against a host list and YouTube's own ad paths, and answered with an empty 200 — never a null, which would let the real request through. Cosmetic hiding runs in the page as well.</p>
+        </div>
+        <div class="card">
+          <h3>SponsorBlock</h3>
+          <p>Segments for the current video are fetched in Kotlin and handed to the page, which skips them itself — categories and skipping are on the Settings screen.</p>
+        </div>
+        <div class="card">
+          <h3>Return YouTube Dislike</h3>
+          <p>The count is drawn by our own transport bar, because the watch layout hides YouTube's — voting stays where YouTube puts it.</p>
+        </div>
+        <div class="card">
+          <h3>Background playback</h3>
+          <p>The page's Page Visibility API and <code class="inline">document.hasFocus()</code> are spoofed, the WebView is never paused, and a mediaPlayback foreground service holds the process open. Lock-screen play, pause, seek, next and previous all work.</p>
+        </div>
+        <div class="card">
+          <h3>Audio only</h3>
+          <p>The page hides the picture and the host draws its own music screen. In background it stays audio — with the option off, the picture comes back when you do.</p>
+        </div>
+        <div class="card">
+          <h3>Mini player</h3>
+          <p>The page's own player is pinned into a corner with our transport strip underneath. It is the same element that was playing full-screen, so minimising never restarts or re-buffers the stream.</p>
+        </div>
+        <div class="card">
+          <h3>Playback speed</h3>
+          <p>0.25× to 2× from the player sheet, and 2× for as long as you hold the picture down.</p>
+        </div>
+        <div class="card">
+          <h3>Quality + captions</h3>
+          <p>Set through the page's own player, so the choice sticks across videos, with the embedded player's word kept and no separate quality stack to drift.</p>
+        </div>
+        <div class="card">
+          <h3>Downloads</h3>
+          <p>The page records the player it is already running — YouTube's streams cannot be fetched off the device any other way — and the bytes are saved as WebM: video with sound, or audio on its own.</p>
+        </div>
+        <div class="card">
+          <h3>Offline playback</h3>
+          <p>A saved file plays in a native media3 player, with no network and without touching the WebView. A download you cannot play is not a download.</p>
+        </div>
+        <div class="card">
+          <h3>Shorts</h3>
+          <p>A first-class screen: the vertical player, the action rail and the comment sheet — YouTube's own, untouched. A shared Short opens as a Short rather than being letterboxed into 16:9.</p>
+        </div>
+        <div class="card">
+          <h3>Comments + details</h3>
+          <p>The comment sheet and the description open as full screens over the feed, with one Player pill back. Read, sort, like and reply work exactly as they do on YouTube.</p>
+        </div>
+        <div class="card">
+          <h3>Fullscreen</h3>
+          <p>Landscape with the system bars gone and the picture filling the width. No separate rotate button to maintain — one mode, one behaviour.</p>
+        </div>
+        <div class="card">
+          <h3>Deep links</h3>
+          <p>A tapped <code class="inline">youtube.com/watch</code>, <code class="inline">/shorts</code> or <code class="inline">youtu.be</code> link offers wetubeZero in the chooser, and Share from any app always lands here.</p>
+        </div>
+        <div class="card">
+          <h3>Settings + backup</h3>
+          <p>Everything user-visible in one screen, exported and imported as JSON through the clipboard — no account, no cloud.</p>
+        </div>
+        <div class="card">
+          <h3>Quiet by default</h3>
+          <p>Hide Shorts from the feed and request-blob blocklists are injected as CSS.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="screens">
+    <div class="wrap">
+      <div class="kicker">Screens</div>
+      <h2>What it looks like on a phone</h2>
+      <p class="section-lede">
+        Captured from the debug build on a 1080×2400 handset. Everything dark, one accent,
+        and the picture always the loudest thing on screen.
+      </p>
+
+      <div class="gallery">
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/home.jpg" width="640" height="1422" alt="Home feed with the blocked-request counter"></div>
+          <figcaption><b>The feed</b><span>The blocked-request counter sits in the top bar next to search.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/cleanwatch.jpg" width="560" height="1244" alt="Watch screen with our transport overlay, dislike count and Up next"></div>
+          <figcaption><b>Watch</b><span>Our transport, our dislike count, and Up next drawn natively so nothing shows through.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/sheet.jpg" width="560" height="1244" alt="The player sheet with speed and quality"></div>
+          <figcaption><b>The gear</b><span>Speed, quality, captions and downloads behind one button, so the picture stays clean.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/audio.jpg" width="560" height="1244" alt="Audio-only music screen"></div>
+          <figcaption><b>Audio only</b><span>The page's picture goes down; our music screen comes up, and keeps playing in the background.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/shorts.jpg" width="560" height="1244" alt="Shorts, vertical player with the action rail"></div>
+          <figcaption><b>Shorts</b><span>YouTube's own vertical player, rail and comment count — a Short stays a Short.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/comments.jpg" width="560" height="1244" alt="The comment sheet"></div>
+          <figcaption><b>Comments</b><span>YouTube's own sheet on a screen of its own: read, sort, like, reply.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/downloads.jpg" width="560" height="1244" alt="Downloads with an in-progress recording"></div>
+          <figcaption><b>Recording</b><span>A download is a recording of the player, written to disk chunk by chunk, with a limit you set.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/saved.jpg" width="560" height="1244" alt="Saved files list"></div>
+          <figcaption><b>Saved</b><span>Audio and video kept apart — <code class="inline">.audio.webm</code> and <code class="inline">.video.webm</code> — and playable in one tap.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/offline.jpg" width="560" height="1244" alt="Offline playback of a saved video"></div>
+          <figcaption><b>Offline</b><span>A saved file in a native media3 player: scrubber, ±10 s, speed, no WebView, no network.</span></figcaption>
+        </figure>
+        <figure>
+          <div class="shot"><img loading="lazy" src="img/settings.jpg" width="560" height="1244" alt="Settings screen"></div>
+          <figcaption><b>Settings</b><span>Playback, ad blocking, SponsorBlock, dislikes and downloads, with a JSON export.</span></figcaption>
+        </figure>
+      </div>
+
+      <figure class="wide">
+        <div class="shot"><img loading="lazy" src="img/fullscreen.jpg" width="1400" height="630" alt="Fullscreen landscape playback"></div>
+        <figcaption><b>Fullscreen</b><span>Landscape, system bars hidden, the picture filling the width — the only rotate behaviour there is.</span></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="kicker">Downloads, honestly</div>
+      <h2>YouTube serves no downloadable file. So a download is a recording.</h2>
+      <p class="section-lede">
+        A minted InnerTube URL needs a PO-token we cannot produce; the Android client
+        answers with no formats at all; the iOS client's audio track 403s; and SABR replay
+        would mean writing a second protocol client. Rather than pretend, the app records
+        the player it is already running.
+      </p>
+
+      <div class="split">
+        <div class="card good">
+          <span class="tag">what you get</span>
+          <ul class="plain yes">
+            <li>A <b>real file</b> on your device, with no ffmpeg, no server and no third party involved.</li>
+            <li><b>Video with sound, or audio alone</b>, chosen before it starts.</li>
+            <li>A file that <b>plays offline</b> in the built-in native player.</li>
+            <li>Playback is <b>never interrupted</b>: the recording watches the stream you are already watching.</li>
+          </ul>
+        </div>
+        <div class="card warn">
+          <span class="tag">what it costs</span>
+          <ul class="plain no">
+            <li>It <b>takes as long as the video runs</b>, because it is a recording.</li>
+            <li>It lands as <b>WebM, not MP4</b> — VP8/Opus.</li>
+            <li>It catches <b>the picture the page is showing</b>, so there are no studio formats beyond what the player itself offers.</li>
+            <li>The app says all of this on its About screen, in the same words.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="wrap">
+      <div class="kicker">Not here yet</div>
+      <h2>The gaps, listed so they are a choice and not a surprise</h2>
+      <div class="grid">
+        <div class="card">
+          <ul class="plain no">
+            <li>Casting / DLNA — no remote playback target yet.</li>
+            <li>Invidious / Piped backends — the phone app's alternate sources are not wired in.</li>
+            <li>Watch-history and playlist sync — nothing leaves the device, and there is no sync engine to leave it.</li>
+            <li>Subscription import — you sign in to YouTube inside the WebView instead, which is what makes history, playlists and subscriptions work natively.</li>
+            <li>Studio-quality formats beyond what the page offers — see the downloads section above.</li>
+            <li>App Links verification — only Google can publish <code class="inline">assetlinks.json</code> for youtube.com, so a tapped link goes through a chooser or the Share sheet. Both routes work; neither is silent.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="build">
+    <div class="wrap">
+      <div class="kicker">Build</div>
+      <h2>Two commands and a phone</h2>
+      <p class="section-lede">
+        JDK 17 and the Android SDK for API 35. No published release yet — the repository is
+        the distribution.
+      </p>
+      <pre><span class="c"># one universal debug APK, no ABI split</span>
+./gradlew :app:assembleDebug        <span class="c"># app/build/outputs/apk/debug/app-debug.apk</span>
+
+<span class="c"># the checks the project holds itself to</span>
+./gradlew :app:testDebugUnitTest    <span class="c"># unit tests only; no instrumented tests</span>
+./gradlew :app:lintDebug            <span class="c"># abortOnError = true</span>
+
+<span class="c"># onto a device</span>
+adb install -r app/build/outputs/apk/debug/app-debug.apk</pre>
+
+      <div class="grid c3" style="margin-top:26px">
+        <div class="card">
+          <h3>Signing</h3>
+          <p>
+            <code class="inline">assembleRelease</code> expects signing material
+            (<code class="inline">keystore.properties</code> or the
+            <code class="inline">WETUBE_KEYSTORE_*</code> variables) and fails at packaging
+            without it; <code class="inline">-PallowDebugSigning=true</code> opts a local
+            test build into debug signing instead.
+          </p>
+        </div>
+        <div class="card">
+          <h3>Make it the handler</h3>
+          <p>
+            Share into wetubeZero from any app and it needs no setup. To skip the chooser
+            for tapped links:
+          </p>
+          <pre style="margin-top:12px">adb shell pm set-app-links-user-selection \
+  --user 0 --package dev.wetube.zero true \
+  youtube.com www.youtube.com m.youtube.com youtu.be</pre>
+        </div>
+        <div class="card">
+          <h3>Read the flowcharts</h3>
+          <p>
+            <code class="inline">KFC/</code> holds one flow diagram per source file as plain,
+            uncompressed draw.io XML (the same format as <code class="inline">.drawio</code>).
+            They are generated from <code class="inline">KFC/tools/specs</code>:
+          </p>
+          <pre style="margin-top:12px"><span class="c"># the pictures follow the code</span>
+python3 KFC/tools/gen.py</pre>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="wrap">
+      <div class="kicker">Where this came from</div>
+      <h2>An Electron prototype that had to become an app</h2>
+      <p class="section-lede">
+        The first wetubeZero was the same YouTube web app in an Electron
+        <code class="inline">&lt;webview&gt;</code>, and that is where the ad blocking,
+        SponsorBlock, dislike and download logic was proven end-to-end. It is parked, kept
+        only as the port source for this Android app — the one in this repository is the
+        real wetubeZero.
+      </p>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>wetubeZero 0.1.0 · <code class="inline">dev.wetube.zero</code></span>
+    <span class="sep"></span>
+    <a href="https://github.com/kainatquaderee/wetubeZero">Repository</a>
+    <a href="#top">Back to top</a>
+    <span>Not affiliated with, endorsed by or connected to YouTube or Google.</span>
+  </div>
+</footer>
+
+</body>
+</html>

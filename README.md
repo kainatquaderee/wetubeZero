@@ -54,6 +54,7 @@ app/src/main/assets/
   wetubezero.js            the script injected at document start
   adblock_hosts.txt
 KFC/                       the flowcharts (see below)
+docs/                      the project webpage (static, no build step)
 ```
 
 ### The engine outlives the Activity
@@ -243,9 +244,32 @@ letterboxed into 16:9, because a Short is not a video.
 ```
 
 Min SDK 26, target/compile SDK 35, JDK 17. A single, universal debug APK — there is no
-ABI split. Release builds expect signing material (`keystore.properties` or the
-`WETUBE_KEYSTORE_*` environment variables); `-PallowDebugSigning=true` opts a local
-test build into debug signing. Nothing is published from this repo yet.
+ABI split. `assembleDebug`, `lintDebug` and the unit tests need no signing material at
+all.
+
+Release builds are signed or they do not happen. `assembleRelease` reads
+`keystore.properties` (git-ignored) or the `WETUBE_KEYSTORE_PATH` /
+`WETUBE_KEYSTORE_PASSWORD` / `WETUBE_KEY_ALIAS` / `WETUBE_KEY_PASSWORD` environment
+variables, and **fails at packaging** when neither is present, so an unsigned or
+debug-signed artifact can never be mistaken for a real one.
+`-PallowDebugSigning=true` is the explicit opt-in for a local test build on a key-less
+checkout.
+
+`.github/workflows/android.yml` runs lint, the unit tests, and both APK builds, then
+asserts the packaged manifest against the workflow's `WETUBE_VERSION_*` values, the
+16 KB page alignment and the signature before anything is uploaded. A `v*` tag publishes
+the signed APK to Releases. Nothing is published from this repo yet.
+
+---
+
+## Webpage
+
+`docs/` is the project site: `index.html`, `style.css`, `favicon.svg` and `img/*.jpg`.
+It is static — no build step, no framework, no external requests — so the folder can be
+served directly (`python3 -m http.server` inside `docs/`) or published with GitHub Pages.
+The colours and type mirror `ui/theme/Theme.kt`, and the screenshots were taken from the
+debug build on a 1080×2400 handset. The image files are progressive JPEG; keep new ones
+that way (`magick … -interlace Plane -quality 84`) so the page stays small.
 
 ---
 
