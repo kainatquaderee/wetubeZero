@@ -73,6 +73,11 @@
     // whose click expands the box — so without this, resuming from the mini
     // strip would throw the user back to the watch screen instead of playing.
     tapGuardUntil: 0,
+    // Mirrors whether a recorder is live. The host owns the capture loop, so
+    // this is the only way to see from a devtools session whether the page is
+    // still recording — which is exactly what has to be checked when the host
+    // walks away from a download.
+    recording: false,
   };
 
   // ---------------------------------------------------------------- transport
@@ -621,6 +626,7 @@
 
   function recFail(message) {
     rec = null;
+    state.recording = false;
     post({ type: 'record-error', message: String(message) });
     return false;
   }
@@ -631,6 +637,7 @@
       try { rec.recorder.stop(); } catch (_) {}
     }
     rec = null;
+    state.recording = false;
   }
 
   function recordStart(kind) {
@@ -665,6 +672,7 @@
       videoId: currentVideoId(),
     };
     rec = session;
+    state.recording = true;
     recorder.ondataavailable = function (e) {
       if (e.data && e.data.size) { session.queue.push(e.data); session.queued += e.data.size; }
     };
@@ -680,6 +688,7 @@
     if (!rec) { post({ type: 'record-done' }); return true; }
     if (rec.stopping) return true;
     rec.stopping = true;
+    state.recording = false;
     if (rec.recorder && rec.recorder.state !== 'inactive') {
       // stop() flushes one last chunk before `onstop`; `done` is set there, not
       // here, so those final bytes are still collected.
@@ -694,7 +703,7 @@
     if (!rec) { post({ type: 'record-idle' }); return false; }
     if (!rec.queue.length) {
       if (rec.error) return recFail(rec.error);
-      if (rec.done) { rec = null; post({ type: 'record-done' }); return false; }
+      if (rec.done) { rec = null; state.recording = false; post({ type: 'record-done' }); return false; }
       post({ type: 'record-idle' });
       return false;
     }

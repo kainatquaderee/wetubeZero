@@ -60,7 +60,13 @@ class OfflinePlayer(context: Context) {
     init {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
-                if (state == Player.STATE_ENDED) onEnded?.invoke()
+                if (state == Player.STATE_ENDED) {
+                    // The intent is over when the file is. Media3 leaves
+                    // playWhenReady true after the end, which would pin the button
+                    // on Pause forever and make the first tap a no-op.
+                    player.playWhenReady = false
+                    onEnded?.invoke()
+                }
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -86,7 +92,13 @@ class OfflinePlayer(context: Context) {
         player.prepare()
     }
 
+    /** Play/pause — except at the end, where Play has to mean "from the top". */
     fun toggle() {
+        if (!player.playWhenReady && player.playbackState == Player.STATE_ENDED) {
+            player.seekTo(0L)
+            player.playWhenReady = true
+            return
+        }
         player.playWhenReady = !player.playWhenReady
     }
 

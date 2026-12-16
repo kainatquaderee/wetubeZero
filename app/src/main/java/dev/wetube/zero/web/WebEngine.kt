@@ -806,6 +806,13 @@ class WebEngine(
     private fun onReady() {
         ready = true
         allowAutoplay()
+        // `ready` comes once per document, from the top frame, so it is also the
+        // news that the page which owned a running recording is gone — a reload,
+        // or a full load the app asked for when a related video was tapped. The
+        // recorder died with that document, and this one has none: the loop
+        // would ask for chunks for as long as the app runs and never hear
+        // anything but `record-idle`, leaving the row at "running" for good.
+        abandonRecording("The page moved on while recording")
         // A reload gets a fresh document with fresh classes, and `setMode` will
         // not re-send an unchanged mode — so the mode is pushed again here or
         // the page falls back to BROWSE behind a watch screen.
@@ -1042,6 +1049,21 @@ class WebEngine(
         downloads.cancelCurrent()
     }
 
+    /**
+     * Ends a run whose page half has gone, keeping what was written.
+     *
+     * Deliberately not [cancelDownload]: the bytes on disk are a real capture of
+     * a video that really played, so they are closed as a finished file instead
+     * of being deleted.
+     */
+    private fun abandonRecording(reason: String) {
+        if (!recording) return
+        recJob?.cancel()
+        recJob = null
+        recording = false
+        if (downloads.bytesWritten > 0L) downloads.complete() else downloads.fail(reason)
+    }
+
     private fun beginRecording(kind: DownloadKind) {
         if (recording || !downloads.isRunning) return
         recording = true
@@ -1050,6 +1072,12 @@ class WebEngine(
         // outlive the recorder it came from.
         while (recReply.tryReceive().isSuccess) { /* drained */ }
         recJob = scope.launch {
+            // Set when the page itself ended the recording (`record-done`). Every
+            // other exit — a write error, the size limit, the page going quiet —
+            // leaves the page's MediaRecorder running, and its queue only drains
+            // when this loop pulls. So the run has to tell the page to stop, or
+            // the recorder keeps buffering one-second blobs nothing will ever read.
+            var pageStopped = false
             try {
                 val which = if (kind == DownloadKind.AUDIO) "audio" else "video"
                 // The page's recordStart() takes the bare kind, and cmd() injects
@@ -1072,6 +1100,7 @@ class WebEngine(
                         // back-pressured.
                         "record-idle" -> delay(REC_IDLE_MS)
                         "record-done" -> {
+                            pageStopped = true
                             downloads.complete()
                             return@launch
                         }
@@ -1082,6 +1111,7 @@ class WebEngine(
                     }
                 }
             } finally {
+                if (!pageStopped) cmd("recordStop")
                 recording = false
             }
         }
