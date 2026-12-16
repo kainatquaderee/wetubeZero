@@ -1,5 +1,5 @@
 <mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
-  <diagram id="d95773" name="WeTubeZero.post(json) — page to host">
+  <diagram id="d559efc1e" name="WeTubeZero.post(json) — page to host">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1150" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -35,7 +35,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d14286" name="WeTubeZero.getSettings() — host to page">
+  <diagram id="d7d2e0c06" name="WeTubeZero.getSettings() — host to page">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="700" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -50,7 +50,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d42325" name="openTarget(kind, id, title)">
+  <diagram id="d243a81de" name="openTarget(kind, id, title)">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0" />

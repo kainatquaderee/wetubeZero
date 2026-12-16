@@ -1,5 +1,5 @@
 <mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
-  <diagram id="d40131" name="SettingsStore.update(block: (AppSettings) -&gt; AppSettings)">
+  <diagram id="d9945ae17" name="SettingsStore.update(block: (AppSettings) -&gt; AppSettings)">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -18,7 +18,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d62622" name="SettingsStore.read(): AppSettings">
+  <diagram id="d84901b06" name="SettingsStore.read(): AppSettings">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="800" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -37,7 +37,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d87718" name="AppSettings — the 20 persisted fields">
+  <diagram id="de05b3589" name="AppSettings — the 20 persisted fields">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0" />

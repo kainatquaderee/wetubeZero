@@ -1,5 +1,5 @@
 <mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
-  <diagram id="d47458" name="bootstrap()">
+  <diagram id="db3452575" name="bootstrap()">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1200" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -26,7 +26,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d84948" name="interceptTaps() — a page tap becomes a native route">
+  <diagram id="d8d219961" name="interceptTaps() — a page tap becomes a native route">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="950" math="0" shadow="0">
       <root>
         <mxCell id="0" />

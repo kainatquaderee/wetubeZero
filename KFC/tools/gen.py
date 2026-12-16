@@ -15,6 +15,7 @@ Usage:
 from __future__ import annotations
 
 import glob
+import hashlib
 import html
 import os
 import re
@@ -138,7 +139,10 @@ def col(x, y0, step, items):
 
 def page(name, nodes, edges, meta=None, pid=None, w=1600, h=1200):
     return {
-        "id": pid or ("d" + str(abs(hash(name)) % 100000)),
+        # A stable digest, not hash(): CPython randomises str hashing per process,
+        # so using it here rewrote every diagram id on each run and left the whole
+        # tree dirty for no reason.
+        "id": pid or ("d" + hashlib.md5(name.encode("utf-8")).hexdigest()[:8]),
         "name": name,
         "nodes": list(nodes),
         "edges": list(edges),
@@ -217,6 +221,10 @@ HEAD = (
 
 
 def render(path, pages):
+    ids = [p["id"] for p in pages]
+    dupes = sorted({i for i in ids if ids.count(i) > 1})
+    if dupes:
+        raise SystemExit(f"{path}: duplicate diagram id(s) {dupes}")
     body = "\n".join(render_page(p) for p in pages)
     with open(path, "w", encoding="utf-8") as fh:
         fh.write(HEAD + "\n" + body + "\n</mxfile>\n")

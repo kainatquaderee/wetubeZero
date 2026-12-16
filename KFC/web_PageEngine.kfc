@@ -1,5 +1,5 @@
 <mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
-  <diagram id="d65600" name="WebEngine.init(activity)">
+  <diagram id="de28d4eec" name="WebEngine.init(activity)">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1260" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -25,7 +25,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d85638" name="WebEngine.command(name, argJson)">
+  <diagram id="d0db8a0f8" name="WebEngine.command(name, argJson)">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1050" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -55,7 +55,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d71701" name="WebEngine.displayMode(mode)">
+  <diagram id="d00efe601" name="WebEngine.displayMode(mode)">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1000" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -83,7 +83,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d3651" name="visibilitySpoof() — why background audio works">
+  <diagram id="d1e51b0c3" name="visibilitySpoof() — why background audio works">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -104,7 +104,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d64229" name="WebEngine.onReport(json) — the 1 s tick">
+  <diagram id="da48f0bc8" name="WebEngine.onReport(json) — the 1 s tick">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0" />

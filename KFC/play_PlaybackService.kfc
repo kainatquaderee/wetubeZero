@@ -1,5 +1,5 @@
 <mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
-  <diagram id="d74175" name="PlaybackService — start and stop">
+  <diagram id="d0909046f" name="PlaybackService — start and stop">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1150" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -25,7 +25,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d84208" name="MediaSessionCompat.Callback → WebEngine">
+  <diagram id="dfa25a1cf" name="MediaSessionCompat.Callback → WebEngine">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="950" math="0" shadow="0">
       <root>
         <mxCell id="0" />
@@ -56,7 +56,7 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="d52360" name="PlaybackService lifecycle edges">
+  <diagram id="d2b7fffc3" name="PlaybackService lifecycle edges">
     <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
       <root>
         <mxCell id="0" />
