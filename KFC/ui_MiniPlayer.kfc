@@ -1,0 +1,24 @@
+<mxfile host="app.diagrams.net" agent="wetubezero-kfc" version="24.7.17" type="device">
+  <diagram id="da4ae5710" name="NowPlayingBar — the strip native screens keep">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="850" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="s" value="NowPlayingBar(player, onToggle, onOpen, onClose)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="40" width="440" height="50" as="geometry" /></mxCell>
+        <mxCell id="p1" value="progress = if (durationMs &gt; 0)&amp;lt;br&amp;gt;  (positionMs / durationMs).coerceIn(0f, 1f)&amp;lt;br&amp;gt;else 0f" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="170" width="430" height="100" as="geometry" /></mxCell>
+        <mxCell id="p2" value="Column: full width, 12/8dp, 14dp clip, Elevated&amp;lt;br&amp;gt;clickable → onOpen" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="300" width="430" height="70" as="geometry" /></mxCell>
+        <mxCell id="g1" value="Row, 14dp start / 4dp end&amp;lt;br&amp;gt;GraphicEq icon, Accent, 18dp&amp;lt;br&amp;gt;title = player.title.ifBlank { &quot;Playing&quot; }, 1 line&amp;lt;br&amp;gt;channel, Muted — only when not blank&amp;lt;br&amp;gt;play/pause, Pause icon while player.playing&amp;lt;br&amp;gt;Close → onClose" style="rounded=1;arcSize=12;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontStyle=1;align=left;spacingLeft=8" vertex="1" parent="1"><mxGeometry x="40" y="400" width="440" height="190" as="geometry" /></mxCell>
+        <mxCell id="p3" value="2dp bar: full-width Outline track, then&amp;lt;br&amp;gt;fillMaxWidth(progress) in Accent on top" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="620" width="430" height="80" as="geometry" /></mxCell>
+        <mxCell id="e" value="Strip drawn over the native screen" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="750" width="340" height="50" as="geometry" /></mxCell>
+        <mxCell id="n1" value="Settings, Downloads and About park the WebView&amp;lt;br&amp;gt;offscreen; this is what keeps playback reachable&amp;lt;br&amp;gt;from them." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="540" y="300" width="380" height="130" as="geometry" /></mxCell>
+        <mxCell id="n2" value="Deliberately not a player: tapping the body hands&amp;lt;br&amp;gt;playback back to the watch screen rather than&amp;lt;br&amp;gt;competing with it, and the 2dp progress bar is&amp;lt;br&amp;gt;cheap enough to redraw as often as the page reports." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="540" y="470" width="380" height="160" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="s" target="p1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p2" target="g1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="g1" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p3" target="e"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="ui/MiniPlayer.kt — never make the user leave a screen to pause" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
