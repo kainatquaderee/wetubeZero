@@ -1,9 +1,11 @@
 package dev.wetube.zero.data
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 import java.io.BufferedOutputStream
 import java.io.File
 
@@ -149,7 +151,12 @@ class DownloadManager(
         }
         val target = target
         if (target != null && file.renameTo(target)) {
-            update(item) { it.copy(status = DownloadStatus.DONE, bytes = written, total = written, progress = 1f) }
+            // The recorder writes a stream, not a file: no index, no Duration,
+            // so a player reads it but cannot seek it. Give it one before the
+            // row is allowed to say it is done.
+            runCatching { WebmIndex.index(target) }
+            val done = target.length()
+            update(item) { it.copy(status = DownloadStatus.DONE, bytes = done, total = done, progress = 1f) }
         } else {
             file.delete()
             update(item) { it.copy(status = DownloadStatus.FAILED, error = "Could not finish the file") }
@@ -189,7 +196,15 @@ class DownloadManager(
     }
 
     /** Reads back whatever previous runs left in the downloads folder. */
-    fun refreshFromDisk() {
+    suspend fun refreshFromDisk() {
+        // Anything the recorder wrote before this build has no index and cannot
+        // be seeked. Fixing that is a whole extra pass over each file, so it
+        // happens on the IO pool instead of in the caller's frame.
+        withContext(Dispatchers.IO) {
+            directory.listFiles()
+                ?.filter { it.isFile && it.extension in EXTENSIONS }
+                ?.forEach { file -> runCatching { WebmIndex.index(file) } }
+        }
         val found = directory.listFiles()
             ?.filter { it.isFile && it.extension in EXTENSIONS }
             ?.map { file ->

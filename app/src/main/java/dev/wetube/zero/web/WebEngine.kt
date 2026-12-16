@@ -1405,7 +1405,14 @@ class WebEngine(
             if (!settings.current.adBlockEnabled) return null
             if (!adBlocker.shouldBlock(url)) return null
             _blocked.value += 1
-            return adBlocker.blockedResponse()
+            // The caller's own origin, so a credentialed cross-origin request
+            // can read the empty answer instead of failing CORS. See
+            // [AdBlocker.blockedResponse].
+            val origin = request.requestHeaders.entries
+                .firstOrNull { it.key.equals("Origin", ignoreCase = true) }
+                ?.value
+                ?.takeIf { it.isNotBlank() }
+            return adBlocker.blockedResponse(origin)
         }
 
         override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {

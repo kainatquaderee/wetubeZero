@@ -863,16 +863,66 @@
 
   // ------------------------------------------------------- player-side toggles
 
+  /**
+   * Which caption track to ask for.
+   *
+   * `getOption('captions', 'tracklist')` is the right source and the one the
+   * player's own menu reads, but it only answers once a track has already been
+   * selected — until then it is undefined, which is exactly the state we are in
+   * the first time the user switches captions on. The video's own tracklist in
+   * the player response is the fallback, and English is the last resort: a
+   * wrong-but-real track is silence the user can see, an empty request is
+   * nothing at all.
+   */
+  function captionLang() {
+    var p = player();
+    var list = null;
+    if (p) { try { list = p.getOption('captions', 'tracklist'); } catch (_) {} }
+    if (!list || !list.length) {
+      var r = window.ytInitialPlayerResponse;
+      var c = r && r.captions && r.captions.playerCaptionsTracklistRenderer;
+      list = (c && c.captionTracks) || null;
+    }
+    if (!list || !list.length) return 'en';
+    var first = null;
+    for (var i = 0; i < list.length; i++) {
+      var lc = String((list[i] || {}).languageCode || '');
+      if (!lc) continue;
+      if (!first) first = lc;
+      if (/^en/i.test(lc)) return lc;
+    }
+    return first || 'en';
+  }
+
+  /**
+   * Captions on/off.
+   *
+   * Phone YouTube builds no subtitles button at this width — the player drops
+   * into `ytp-xsmall-width-mode` and its whole right-hand control cluster (CC,
+   * settings, fullscreen) is never created — so the DOM button is only the
+   * first half of the job. When it is missing the player API takes the
+   * request: `setOption('captions','track', …)` is the same call the player's
+   * own menu would make, `{}` means off, and it turns the cues on without
+   * disturbing playback.
+   */
   function setCaptions(on) {
+    state.captions = !!on;
     var b = document.querySelector(
       '.ytp-subtitles-button, .ytp-cc-button, button[aria-label*="ubtitle" i]'
     );
-    state.captions = !!on;
-    if (!b) return;
-    var pressed = b.getAttribute('aria-pressed') === 'true' ||
-      b.classList.contains('ytp-button-active') ||
-      String(b.getAttribute('aria-label') || '').toLowerCase().indexOf('turn off') >= 0;
-    if (pressed !== !!on) { try { b.click(); } catch (_) {} }
+    if (b) {
+      var pressed = b.getAttribute('aria-pressed') === 'true' ||
+        b.classList.contains('ytp-button-active') ||
+        String(b.getAttribute('aria-label') || '').toLowerCase().indexOf('turn off') >= 0;
+      if (pressed !== !!on) { try { b.click(); } catch (_) {} }
+      return;
+    }
+    var p = player();
+    if (!p || typeof p.setOption !== 'function') return;
+    try {
+      if (on) p.setOption('captions', 'track', { languageCode: captionLang() });
+      else p.setOption('captions', 'track', {});
+    } catch (_) {}
   }
 
   function toggleCaptions() { setCaptions(!state.captions); }

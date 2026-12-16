@@ -64,12 +64,34 @@ class AdBlocker(private val context: Context) {
         return isHostBlocked(host) || isAdPath(url)
     }
 
-    fun blockedResponse(): WebResourceResponse {
-        val headers = mapOf(
-            "Access-Control-Allow-Origin" to "*",
+    /**
+     * A successful, empty answer — and successful is the whole point.
+     *
+     * The page has to be able to *read* this response, or the block turns into
+     * a network error rather than a silence, and whatever asked gives up on its
+     * feature instead of carrying on without the ad. YouTube's ad module is
+     * exactly that caller: it fetches its ad id with `credentials: 'include'`,
+     * and a browser refuses `Access-Control-Allow-Origin: *` on a credentialed
+     * request — so the wildcard that looked generous produced
+     * `Failed to fetch`, the ad module threw, and the video that had just
+     * resumed out of its ad break landed on "Something went wrong."
+     *
+     * Echoing the caller's own `Origin` is therefore not a nicety: it is the
+     * difference between a blocked ad and a broken player. `*` stays as the
+     * fallback for requests that carry no origin at all — they are not subject
+     * to the check, so the value never matters to them.
+     */
+    fun blockedResponse(origin: String? = null): WebResourceResponse {
+        val headers = mutableMapOf(
             "Access-Control-Allow-Headers" to "*",
             "Access-Control-Allow-Methods" to "GET, POST, OPTIONS",
         )
+        if (origin.isNullOrBlank() || origin == "null") {
+            headers["Access-Control-Allow-Origin"] = "*"
+        } else {
+            headers["Access-Control-Allow-Origin"] = origin
+            headers["Access-Control-Allow-Credentials"] = "true"
+        }
         return WebResourceResponse(
             "text/plain",
             "utf-8",
