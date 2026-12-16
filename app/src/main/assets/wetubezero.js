@@ -63,6 +63,12 @@
 
   var state = {
     mode: 'BROWSE',
+    // Fullscreen is a *host* surface, not a page mode: WATCH is the same page
+    // in both. The page still wants to know which one it is, because inline
+    // WATCH is a 16:9 box at the top of a portrait window while fullscreen is
+    // the whole window — and a portrait video fills a portrait window and is
+    // pillarboxed by the 16:9 box.
+    full: false,
     audioOnly: false,
     // Driven by the host, not by the page: we lie about visibility, so the page
     // can never work out for itself that the app went to the background.
@@ -87,6 +93,14 @@
     // whose click expands the box — so without this, resuming from the mini
     // strip would throw the user back to the watch screen instead of playing.
     tapGuardUntil: 0,
+    // Whether the pause the player is showing is *ours*.
+    //
+    // Playback that has stopped is sometimes the answer the user asked for, and
+    // the host watches this page for a stopped picture it should revive — so the
+    // one thing it must never do is argue with a pause. The command that asks
+    // for one is the host's own, so the host's own pause is what sets this; the
+    // user's tap on the page's player clears it again, as does a new video.
+    held: false,
     // Mirrors whether a recorder is live. The host owns the capture loop, so
     // this is the only way to see from a devtools session whether the page is
     // still recording — which is exactly what has to be checked when the host
@@ -186,6 +200,55 @@
     if (!v) return false;
     var r = v.getBoundingClientRect();
     return r.bottom < 120 || r.top > window.innerHeight - 120;
+  }
+
+  /**
+   * Whether the picture on a watch page has stopped and cannot come back.
+   *
+   * This is the shape the app used to die in: YouTube gives up on a stream
+   * (its own "Something went wrong. Refresh or try again later.", which is a
+   * rejected playback session rather than anything this side did), the player
+   * goes to `unstarted`, and the `<video>` is parked wherever a player that
+   * never started puts it — above the viewport, inside an `unstarted-mode`
+   * player. The reason it never recovers on its own is the interesting part:
+   * Chrome will not let a document start playback until it has felt a real user
+   * gesture, and the *replacement* document has felt nothing — so YouTube's own
+   * "try again" (a reload) arrives with no activation and sits there, dead,
+   * however many times it is pressed. Somewhere a real touch has to happen, and
+   * only the host can make one. That is why this is a question the page answers
+   * rather than a thing the page fixes.
+   *
+   * Two shapes are reported. The loud one is YouTube's own error card, or the
+   * error code it was drawn from: the player has stopped for good and the card
+   * is in the way. The quiet one is a picture that is simply not there — the
+   * media is loaded, the player is unstarted, and the element is off the
+   * viewport, so the screen is empty while nothing is buffering and nothing is
+   * playing. `kind` is the page's own idea of which screen this is, so a Short,
+   * a channel or a feed is never affected.
+   *
+   * A pause the host asked for is not a stall (`state.held`), and neither is an
+   * advert's own churn.
+   */
+  function playbackStalled(v, p, kind) {
+    if (kind !== 'watch' || !v || state.held || v.ended) return false;
+    if (p && (p.classList.contains('ad-showing') ||
+      p.classList.contains('ad-interrupting'))) return false;
+    // YouTube has given up: it draws its own card, and only a fresh start moves
+    // the player again. Present-but-empty is a template, not a message.
+    var card = document.querySelector('yt-playability-error-supported-renderers');
+    if (card && (card.offsetHeight > 0 || (card.textContent || '').trim())) return true;
+    try {
+      if (p && p.getVideoData && p.getVideoData().errorCode) return true;
+    } catch (_) {}
+    // The quiet one: media in hand, player unstarted, element parked off the
+    // window. A real buffer is excluded — that one is still on its way.
+    if (!v.paused) return false;
+    if (!(v.duration > 0) || v.readyState < 2) return false;
+    var st = p ? p.getPlayerState() : -1;
+    if (st !== -1 && st !== 5) return false;
+    var r = v.getBoundingClientRect();
+    return !(r.bottom > 0 && r.top < window.innerHeight &&
+      r.right > 0 && r.left < window.innerWidth);
   }
 
   // -------------------------------------------------------------------- owner
@@ -726,6 +789,40 @@
        lazy and fills itself only while it still has a layout. */
     'html.wz-watch div.watch-below-the-player{visibility:hidden !important}',
 
+    /* FULLSCREEN — the same page, with the box opened out to the window.
+       Inline WATCH is a 16:9 strip at the top of a portrait window, which is
+       what the strip the panel sits under has to be. Fullscreen is the whole
+       window, and the picture's shape decides what "whole window" means: a
+       landscape video lies down (the host asks for a landscape window) and a
+       portrait video stands up (the host keeps the window portrait). So the
+       player is stretched to the viewport and the <video> inside is
+       contain-fitted — the picture ends up as large as the window allows and
+       any bars come from the video's own aspect, never from a box we imposed
+       on it. This is what fixes the two black pillars a portrait video used to
+       get: they were the 16:9 box, not the video. */
+    'html.wz-watch.wz-full #movie_player{width:100vw !important;height:100vh !important;',
+    '  max-height:none !important}',
+    /* The <video> is NOT given a size here. YouTube sizes it itself, and it does
+       it correctly: for a portrait frame in the now-portrait player it writes
+       inline width/height/left/top that already fill the window to the video's
+       own aspect. A `height:100%` on this element resolves against
+       `.html5-video-container`, whose height is 0, and collapses the picture to
+       nothing — a black screen. Only the fit is ours to insist on, so the
+       picture is never cropped by a `cover` YouTube may have left on it. */
+    'html.wz-watch.wz-full #movie_player video{object-fit:contain !important}',
+
+    /* HEALING — our own recovery, with YouTube's card out of the way.
+       When playback dies the page draws "Something went wrong. Refresh or try
+       again later." and its own button says the one thing that cannot work: a
+       reload arrives without activation, so the player it rebuilds can never
+       start. The host revives the picture itself (a real touch, a re-cue, at
+       last a fresh document), and while it is doing that the card is hidden so
+       the user sees a player coming back rather than a wall. If every step in
+       the ladder fails the class comes off and YouTube's card is left alone,
+       because a message is better than a black rectangle. */
+    'html.wz-heal yt-playability-error-supported-renderers,',
+    'html.wz-heal .ytp-error{display:none !important}',
+
     /* MINI — the player we already have, pinned to a corner.
        Mobile YouTube has no floating miniplayer element to restyle, so the only
        miniplayer that can exist is the one pinned here. The watch page keeps its
@@ -873,6 +970,10 @@
     root.classList.toggle('wz-shorts', !!shortsId());
     root.classList.toggle('wz-watch', state.mode === 'WATCH');
     root.classList.toggle('wz-mini', state.mode === 'MINI');
+    // Fullscreen is WATCH with the box opened out to the whole window. It is a
+    // separate class rather than a separate mode because the page is otherwise
+    // identical, and the host owns every control in both.
+    root.classList.toggle('wz-full', !!state.full && state.mode === 'WATCH');
     root.classList.toggle('wz-audio', state.mode === 'AUDIO' || state.audioOnly || state.bgAudioOnly);
     // The channel screen is our chrome over the page's grid, so the page's own
     // header row goes and its tab row stays.
@@ -1354,13 +1455,40 @@
         applyDisplayMode();
         if (state.mode === 'WATCH') setTimeout(postRelated, 400);
         return true;
+      case 'full':
+        // The whole window, rather than the 16:9 inline box. The host sets this
+        // on the way into and out of its fullscreen surface.
+        state.full = !!arg;
+        applyDisplayMode();
+        return true;
       case 'settings': applySettings(arg); return true;
       case 'playpause':
         var wasPaused = !v || v.paused;
-        if (wasPaused) startPlay(); else stopPlay();
+        if (wasPaused) { state.held = false; startPlay(); }
+        else { state.held = true; stopPlay(); }
         return wasPaused;
-      case 'play': startPlay(); return true;
-      case 'pause': stopPlay(); return true;
+      case 'play': state.held = false; startPlay(); return true;
+      case 'pause': state.held = true; stopPlay(); return true;
+      // A source the player can no longer play is not revived by `play()`: the
+      // stream it is holding is the dead part, and loading the video again at
+      // the same second builds a new one in the same document. This is the
+      // page-side half of the host's recovery ladder; the gesture is the host's
+      // and it follows in the next breath.
+      case 'recue':
+        var at = Math.max(0, Number(arg) || 0);
+        var rec = player();
+        if (rec && typeof rec.loadVideoById === 'function') {
+          try {
+            rec.loadVideoById({ videoId: currentVideoId(), startSeconds: at });
+            return true;
+          } catch (_) {}
+        }
+        return false;
+      // YouTube's own "Something went wrong" card, out of the way while the
+      // host is reviving the picture — and back if it cannot. See the CSS.
+      case 'healing':
+        document.documentElement.classList.toggle('wz-heal', !!arg);
+        return true;
       case 'next': return stepVideo(1);
       case 'prev': return stepVideo(-1);
       case 'seek': if (v) v.currentTime = Math.max(0, Number(arg) || 0); return true;
@@ -1587,6 +1715,9 @@
     if (id && id !== lastVideoId) {
       lastVideoId = id;
       state.lastSegmentIdx = -1;
+      // A stall belongs to the video it stopped on; the new one has not been
+      // asked to stay quiet, so the previous pause intent goes with it.
+      state.held = false;
       var isShort = !!shortsId();
       post({ type: 'video', videoId: id, title: title(), channel: channel(), shorts: isShort });
       // A short has no rail and no 16:9 player to re-apply to; the page owns it.
@@ -1609,6 +1740,10 @@
       }, 1200);
     }
     var p = player();
+    // A picture that is moving is not one we are holding down, whatever asked
+    // for the pause: the user's own tap on the page's player resumes playback
+    // without going through the host, and only the host sets `held`.
+    if (v && !v.paused) state.held = false;
     // YouTube's own player drops back to 1x when it swaps the media source
     // under a running video, and nothing on our side is listening for that.
     // The chosen speed is a setting, so it is re-asserted instead of silently
@@ -1641,6 +1776,15 @@
       ad: !!(p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'))),
       speed: v ? v.playbackRate : state.speed,
       captions: state.captions,
+      // The picture's own shape, which is what decides which way the window
+      // lies in fullscreen. `videoWidth`/`videoHeight` are the frame's, not the
+      // element's, so they are correct however YouTube has sized the box.
+      vw: v ? (v.videoWidth || 0) : 0,
+      vh: v ? (v.videoHeight || 0) : 0,
+      // Playback that has died and cannot restart itself. The page can see the
+      // shape; only the host can make the touch that revives it, so this is the
+      // whole of the page's part in the recovery. See playbackStalled.
+      stalled: playbackStalled(v, p, kind),
     });
     if (kind === 'channel') {
       var info = channelPageInfo();

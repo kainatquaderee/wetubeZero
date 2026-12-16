@@ -552,6 +552,114 @@ PAGES["ui_App"] += [
             edge("p2", "e"),
         ],
     ),
+    page(
+        "fullscreen orientation — follows the picture, and the rotate button overrules it",
+        meta="ui/App.kt — the fullscreen state in ZeroRoot; the button itself is WatchOverlay's",
+        h=1000,
+        nodes=[
+            node(
+                "s",
+                "start",
+                "surface == Surface.FULLSCREEN\nvar rotatePortrait: Boolean? = null   // null = follow the picture",
+                40,
+                40,
+                w=620,
+                h=64,
+            ),
+            node(
+                "p1",
+                "proc",
+                "portraitNow = rotatePortrait ?: player.portraitVideo\n"
+                "// the frame's own aspect, until the button says otherwise",
+                40,
+                170,
+                w=520,
+                h=76,
+            ),
+            node(
+                "e1",
+                "proc",
+                "LaunchedEffect(player.videoId, immersive)\n"
+                "rotatePortrait = null\n"
+                "// another video, or entering/leaving fullscreen,\n"
+                "// goes back to following the picture",
+                40,
+                300,
+                w=460,
+                h=110,
+            ),
+            node(
+                "e2",
+                "proc",
+                "LaunchedEffect(immersive)\n"
+                "engine.setFullscreen(immersive)\n"
+                "// the page opens #movie_player to 100vw x 100vh (wz-full);\n"
+                "// only the fit inside is ours, the box is never sized by us",
+                40,
+                460,
+                w=560,
+                h=110,
+            ),
+            node(
+                "d1",
+                "dec",
+                "LaunchedEffect(immersive, portraitNow, activity)\nimmersive ?",
+                420,
+                630,
+                w=420,
+                h=130,
+            ),
+            node(
+                "p2",
+                "proc",
+                "controller.show(systemBars())\n"
+                "requestedOrientation = SCREEN_ORIENTATION_UNSPECIFIED\n"
+                "// inline: the 16:9 strip, and the phone keeps its own shape",
+                880,
+                520,
+                w=520,
+                h=110,
+            ),
+            node(
+                "p3",
+                "proc",
+                "controller.hide(systemBars())\n"
+                "behaviour = SHOW_TRANSIENT_BARS_BY_SWIPE\n"
+                "requestedOrientation =\n"
+                "  portraitNow ? SENSOR_PORTRAIT : SENSOR_LANDSCAPE\n"
+                "// SENSOR_*: the choice is upright or sideways, the hand\n"
+                "// still decides which; never SENSOR_LANDSCAPE outright",
+                880,
+                700,
+                w=560,
+                h=150,
+            ),
+            node("e", "end", "the window is the shape of the picture", 40, 660, w=380),
+            node(
+                "n1",
+                "note",
+                "A portrait video used to land in the fixed landscape\n"
+                "fullscreen and get black pillars down both sides.\n"
+                "Following the frame fixes it, and the rotate button\n"
+                "is the overrule for a video the aspect does not\n"
+                "describe honestly.",
+                1490,
+                520,
+                w=440,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "e1"),
+            edge("e1", "e2"),
+            edge("e2", "d1"),
+            edge("d1", "p2", "NO — inline"),
+            edge("d1", "p3", "YES — fullscreen"),
+            edge("p2", "e"),
+            edge("p3", "e"),
+        ],
+    ),
 ]
 
 PAGES["ui_WatchOverlay"] = [
@@ -802,6 +910,85 @@ PAGES["ui_WatchOverlay"] += [
             edge("d1", "p3", "NO"),
             edge("p2", "e"),
             edge("p3", "e"),
+        ],
+    ),
+    page(
+        "the rotate button — ImmersiveTransport's manual overrule",
+        meta="ui/watch/WatchOverlay.kt — fullscreen-only, left of the minimise button",
+        h=800,
+        nodes=[
+            node(
+                "s",
+                "start",
+                "ImmersiveTransport(onRotate, rotatePortrait)",
+                40,
+                40,
+                w=460,
+            ),
+            node(
+                "p1",
+                "proc",
+                "Row: Back | Spacer(weight 1f) | Rotate | Minimise | Fullscreen | Settings\n"
+                "// the row's own layout; the gear opens PlayerSheet",
+                40,
+                160,
+                w=620,
+                h=90,
+            ),
+            node("d1", "dec", "rotatePortrait ?", 55, 320, w=280, h=116),
+            node(
+                "p2",
+                "proc",
+                "Icons.Filled.ScreenRotation\n"
+                'contentDescription = "Rotate to portrait"\n'
+                "// the icon points where the press will send it",
+                520,
+                300,
+                w=440,
+                h=110,
+            ),
+            node(
+                "p3",
+                "proc",
+                "Icons.Filled.ScreenLockLandscape\n"
+                'contentDescription = "Rotate to landscape"',
+                520,
+                440,
+                w=440,
+                h=90,
+            ),
+            node(
+                "p4",
+                "proc",
+                "onClick -> onRotate()\n"
+                "// ZeroRoot: rotatePortrait = !portraitNow\n"
+                "// one press flips it, a second press visibly flips it back",
+                40,
+                480,
+                w=440,
+                h=110,
+            ),
+            node("e", "end", "The window lies the other way", 40, 680, w=320),
+            node(
+                "n1",
+                "note",
+                "Only drawn in fullscreen: that is the one surface whose\n"
+                "shape is ours to choose, and the position — to the left\n"
+                "of the minimise button — is where the user asked for it.",
+                1000,
+                300,
+                w=440,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "p2", "YES — portrait now"),
+            edge("d1", "p3", "NO — landscape now"),
+            edge("p2", "p4"),
+            edge("p3", "p4"),
+            edge("p4", "e"),
         ],
     ),
 ]

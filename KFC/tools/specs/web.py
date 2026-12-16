@@ -338,14 +338,14 @@ PAGES["web_PageEngine"] = [
     page(
         "WebEngine.onReport(json) — the 1 s tick",
         meta="web/WebEngine.kt ← app/src/main/assets/wetubezero.js report()",
-        h=900,
+        h=1000,
         nodes=[
             node("s", "start", "onReport(json)", 40, 40),
             node(
                 "p1",
                 "proc",
                 "videoId, title, channel, positionMs, durationMs,\n"
-                "quality, captions, adPlaying, volume, likes",
+                "quality, captions, adPlaying, volume, likes, stalled",
                 40,
                 160,
                 w=400,
@@ -367,13 +367,25 @@ PAGES["web_PageEngine"] = [
                 "p3",
                 "proc",
                 "refresh the scrubber, the notification progress\n"
-                "and the ad badge",
+                "and the ad badge\n"
+                "startPendingPlay(page)   // spend an armed autoplay's touch",
                 40,
                 470,
-                w=370,
-                h=80,
+                w=430,
+                h=90,
             ),
-            node("e", "end", "UI state current", 40, 620, w=200),
+            node(
+                "p4",
+                "proc",
+                "healPlayback(page, stalled)\n"
+                "// the recovery ladder — the page reports the dead\n"
+                "// shape, the host is the only one who can touch it",
+                40,
+                620,
+                w=430,
+                h=90,
+            ),
+            node("e", "end", "UI state current", 40, 780, w=200),
             node(
                 "n1",
                 "note",
@@ -393,7 +405,8 @@ PAGES["web_PageEngine"] = [
             edge("d1", "p2", "YES"),
             edge("d1", "p3", "NO"),
             edge("p2", "p3"),
-            edge("p3", "e"),
+            edge("p3", "p4"),
+            edge("p4", "e"),
         ],
     ),
     page(
@@ -1094,6 +1107,209 @@ PAGES["web_PageEngine"] += [
             edge("p2", "e2"),
         ],
     ),
+    page(
+        "WebEngine.healPlayback(page, stalled) — the recovery ladder",
+        meta="web/WebEngine.kt — called from applyState, the one thing that can revive a dead player",
+        h=2200,
+        nodes=[
+            node(
+                "s",
+                "start",
+                "healPlayback(page, stalled)   // every applyState, once a second",
+                40,
+                40,
+                w=500,
+            ),
+            node("d0", "dec", "page.playing ?", 55, 140, w=260, h=110),
+            node(
+                "p0",
+                "proc",
+                "healSince = now\n"
+                "healPositionMs = page.positionMs\n"
+                "clearHeal()\n"
+                "// alive: where it is matters, because a player that has\n"
+                "// given up reports zero and a later recovery resumes here",
+                460,
+                130,
+                w=560,
+                h=120,
+            ),
+            node("e0", "end", "nothing to heal", 460, 300, w=260),
+            node("p1", "proc", "clearHeal()", 60, 320, w=240, h=56),
+            node(
+                "d1",
+                "dec",
+                "!stalled || videoId == \"\" || audio.active ?",
+                55,
+                430,
+                w=420,
+                h=130,
+            ),
+            node(
+                "e1",
+                "end",
+                "not ours — a healthy page, a page with no video,\n"
+                "or the fallback owning the sound",
+                560,
+                450,
+                w=420,
+                h=64,
+            ),
+            node(
+                "p2",
+                "proc",
+                "if (id != healId) {\n"
+                "  healId = id; healTries = 0; healPositionMs = 0L\n"
+                "  healSince = now; healAt = now + HEAL_QUIET_MS\n"
+                "}\n"
+                "// a new video gets its own budget, and HEAL_QUIET_MS\n"
+                "// of grace before the first rung",
+                40,
+                610,
+                w=520,
+                h=140,
+            ),
+            node(
+                "p3",
+                "proc",
+                "if (now - healSince >= HEAL_HEALTHY_MS) healTries = 0\n"
+                "// a picture that has moved for 5 s healed itself:\n"
+                "// the budget starts again at rung one",
+                40,
+                790,
+                w=520,
+                h=110,
+            ),
+            node("d2", "dec", "healTries >= HEAL_MAX_TRIES ?", 55, 950, w=340, h=116),
+            node(
+                "p4",
+                "proc",
+                "setHealing(false)\n"
+                "// out of rungs: YouTube's own card goes back up and\n"
+                "// stays. A message beats a black rectangle we keep hitting.",
+                460,
+                930,
+                w=560,
+                h=100,
+            ),
+            node("e2", "end", "hand it back", 460, 1080, w=260),
+            node(
+                "d3",
+                "dec",
+                "pendingPlayId == id || now < healAt ?",
+                560,
+                1140,
+                w=380,
+                h=120,
+            ),
+            node(
+                "e3",
+                "end",
+                "wait — an armed autoplay already owns this second,\n"
+                "and one rung per HEAL_STEP_MS",
+                1000,
+                1150,
+                w=440,
+                h=64,
+            ),
+            node(
+                "p5",
+                "proc",
+                "healTries++\nhealAt = now + HEAL_STEP_MS\nsetHealing(true)   // cmd('healing', true): card out of the way",
+                40,
+                1300,
+                w=560,
+                h=100,
+            ),
+            node("d4", "dec", "healTries ?", 55, 1440, w=280, h=110),
+            node(
+                "p6",
+                "proc",
+                "1, 2 -> cmd(\"play\")\n"
+                "// the gesture-gated play every press uses —\n"
+                "// the rung that actually fixes this",
+                460,
+                1300,
+                w=460,
+                h=110,
+            ),
+            node(
+                "p7",
+                "proc",
+                "3, 4 -> cmd(\"recue\", seconds(healPositionMs))\n"
+                "        cmd(\"play\")\n"
+                "// rebuild a source that has gone dead at the second\n"
+                "// it died on, then spend the touch on it",
+                460,
+                1450,
+                w=520,
+                h=120,
+            ),
+            node(
+                "p8",
+                "proc",
+                "else -> openFresh(id)\n"
+                "  pendingPlayId = id\n"
+                "  pendingPlayUntil = now + AUTOPLAY_MS\n"
+                "  load(watchUrl(id) + (at > 0 ? \"&t=\" + at + \"s\" : \"\"))\n"
+                "// the last rung, and the only one that reaches a page\n"
+                "// whose player object is the dead part: startPendingPlay\n"
+                "// spends the touch the moment the new document reports it",
+                40,
+                1620,
+                w=600,
+                h=160,
+            ),
+            node("e4", "end", "one rung of the ladder", 40, 1830, w=340),
+            node(
+                "n1",
+                "note",
+                "The ladder lives on the host because the fix is a real\n"
+                "touch, and only the host can dispatch one. The page\n"
+                "sees the dead shape and reports it; it cannot revive\n"
+                "it. See playbackStalled in the page half.",
+                1060,
+                140,
+                w=460,
+                h=170,
+            ),
+            node(
+                "n2",
+                "note",
+                "healPositionMs is the last second the picture was\n"
+                "moving, remembered while it was healthy. A player that\n"
+                "has failed reports currentTime 0, so re-cueing from the\n"
+                "player directly would restart the video.",
+                1060,
+                360,
+                w=460,
+                h=160,
+            ),
+        ],
+        edges=[
+            edge("s", "d0"),
+            edge("d0", "p0", "YES"),
+            edge("p0", "e0"),
+            edge("d0", "d1", "NO"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "e1"),
+            edge("d1", "p2", "NO"),
+            edge("p2", "p3"),
+            edge("p3", "d2"),
+            edge("d2", "p4", "YES"),
+            edge("p4", "e2"),
+            edge("d2", "d3", "NO"),
+            edge("d3", "e3", "YES"),
+            edge("d3", "p5", "NO"),
+            edge("p5", "d4"),
+            edge("d4", "p6", "1 or 2"),
+            edge("d4", "p7", "3 or 4"),
+            edge("d4", "p8", "5"),
+            edge("p6", "e4"),
+            edge("p7", "e4"),
+            edge("p8", "e4"),
+        ],
+    ),
 ]
 
 # ----------------------------------------------------------------- bridge
@@ -1384,7 +1600,8 @@ PAGES["assets_wetubezero"] = [
                 "var state = { mode, audioOnly, bgAudioOnly, audioOnlyInBackground,\n"
                 "  nativeControls, sponsorBlock, backgroundPlayback, sponsorCategories,\n"
                 "  sponsorSegments, lastSegmentIdx, showDislikes, hideShorts, captions,\n"
-                "  speed, quality, adSkip, tapGuardUntil, recording }",
+                "  speed, quality, adSkip, tapGuardUntil, held, recording }\n"
+                "// held = the pause the host asked for; a new video clears it",
                 40,
                 665,
                 w=580,
@@ -1853,6 +2070,12 @@ PAGES["assets_wetubezero"] = [
                 "                  (not display:none — the rail only fills while it has layout)\n"
                 "  html.wz-mini    #player-container-id pinned bottom-right at 61vw, its\n"
                 "                  own slot hidden, the rail scrolling behind it\n"
+                "  html.wz-full    WATCH + the host's fullscreen flag: #movie_player opens\n"
+                "                  to 100vw x 100vh, and only the fit inside it is ours\n"
+                "                  (object-fit:contain — the box is never sized by us)\n"
+                "  html.wz-heal    YouTube's \"Something went wrong. Refresh or try again\n"
+                "                  later.\" card hidden while the host's recovery ladder\n"
+                "                  works, and back if every rung of it fails\n"
                 "  html.wz-audio   the picture goes, the sound never does\n"
                 "  html.wz-native  YouTube's bar, gradients and overlays at opacity 0 —\n"
                 "                  except the cued thumbnail (the video's own poster) and\n"
@@ -1860,7 +2083,7 @@ PAGES["assets_wetubezero"] = [
                 40,
                 320,
                 w=620,
-                h=300,
+                h=380,
             ),
             node(
                 "p2",
@@ -1936,6 +2159,7 @@ PAGES["assets_wetubezero"] = [
                 "  wz-shorts = !!shortsId()\n"
                 "  wz-watch  = mode === 'WATCH'\n"
                 "  wz-mini   = mode === 'MINI'\n"
+                "  wz-full   = !!state.full && mode === 'WATCH'\n"
                 "  wz-audio  = mode === 'AUDIO' || audioOnly || bgAudioOnly\n"
                 "  wz-native = (WATCH || MINI) && state.nativeControls",
                 40,
@@ -2473,7 +2697,7 @@ PAGES["assets_wetubezero"] = [
     page(
         "cmd(message) — the host to page switch",
         meta="app/src/main/assets/wetubezero.js — one switch, one JSON value back, null when the name is unknown",
-        h=1380,
+        h=1480,
         nodes=[
             node("s", "start", "cmd({ cmd, arg })   // window.__wz.cmd", 40, 40, w=400),
             node("d1", "dec", "IS_YT ?", 55, 160, w=220, h=110),
@@ -2484,10 +2708,21 @@ PAGES["assets_wetubezero"] = [
                 "group",
                 "mode      state.mode = upper(arg); applyDisplayMode();\n"
                 "          WATCH -> setTimeout(postRelated, 400)      -> true\n"
+                "full      state.full = !!arg; applyDisplayMode()     -> true\n"
+                "          // the box open to the whole window, host-driven\n"
                 "settings  applySettings(arg)                        -> true\n"
-                "playpause v.paused ? startPlay() : stopPlay()      -> wasPaused\n"
-                "play      startPlay()                              -> true\n"
-                "pause     stopPlay()                               -> true\n"
+                "playpause held = !wasPaused; wasPaused ? startPlay() : stopPlay()\n"
+                "play      held = false; startPlay()                 -> true\n"
+                "pause     held = true;  stopPlay()                  -> true\n"
+                "          // `held` is the pause the host asked for: the host watches\n"
+                "          // for a stopped picture it should revive, so it must never\n"
+                "          // argue with a pause it asked for itself\n"
+                "recue     loadVideoById({ videoId, startSeconds: arg })\n"
+                "          // rebuild the dead source in the same document;\n"
+                "          // the host's gesture follows in the next breath\n"
+                "healing   classList.toggle('wz-heal', !!arg)\n"
+                "          // YouTube's own error card, out of the way while the\n"
+                "          // host's ladder works and back if it cannot\n"
                 "next/prev stepVideo(1) / stepVideo(-1)\n"
                 "seek      v.currentTime = max(0, Number(arg) || 0)  -> true\n"
                 "seekBy    v.currentTime = max(0, time + Number(arg))\n"
@@ -2515,9 +2750,9 @@ PAGES["assets_wetubezero"] = [
                 40,
                 470,
                 w=660,
-                h=740,
+                h=840,
             ),
-            node("e", "end", "the host gets the page's answer", 40, 1250, w=400),
+            node("e", "end", "the host gets the page's answer", 40, 1350, w=400),
             node(
                 "n1",
                 "note",
@@ -2774,9 +3009,12 @@ PAGES["assets_wetubezero"] = [
                 "p6",
                 "proc",
                 "post({ type: 'state', kind, videoId, title, channel, owner, likes,\n"
-                "       time, duration, paused, buffering, ad, speed, captions })\n"
+                "       time, duration, paused, buffering, ad, speed, captions,\n"
+                "       vw, vh, stalled })\n"
                 "// buffering = readyState < 3 && !paused\n"
-                "// ad = the player has class ad-showing or ad-interrupting",
+                "// ad = the player has class ad-showing or ad-interrupting\n"
+                "// vw/vh = the viewport, so the host can tell a portrait frame\n"
+                "// stalled = playbackStalled(v, player(), kind)",
                 40,
                 980,
                 w=580,
@@ -3846,6 +4084,148 @@ PAGES["assets_wetubezero"] = [
             edge("p3", "e1"),
             edge("p4", "e1"),
             edge("p1", "e1"),
+        ],
+    ),
+    page(
+        "playbackStalled(v, p, kind) — the shape the page cannot fix",
+        meta="app/src/main/assets/wetubezero.js — the question report() asks, answered for the host's ladder",
+        h=1900,
+        nodes=[
+            node(
+                "s",
+                "start",
+                "playbackStalled(v, p, kind)   // from report(), every second",
+                40,
+                40,
+                w=520,
+            ),
+            node("d0", "dec", "kind !== 'watch' || !v || state.held || v.ended ?", 55, 150, w=460, h=130),
+            node(
+                "e0",
+                "end",
+                "false — a Short, a feed, a channel page, or a pause\n"
+                "we asked for ourselves (state.held)",
+                600,
+                170,
+                w=440,
+                h=64,
+            ),
+            node(
+                "d1",
+                "dec",
+                "p.classList contains ad-showing\nor ad-interrupting ?",
+                55,
+                340,
+                w=340,
+                h=140,
+            ),
+            node("e1", "end", "false — an advert's own churn", 480, 380, w=320),
+            node(
+                "d2",
+                "dec",
+                "YouTube has given up ?\n"
+                "  card = yt-playability-error-supported-renderers\n"
+                "  (offsetHeight > 0 || textContent)\n"
+                "  || p.getVideoData().errorCode",
+                55,
+                540,
+                w=460,
+                h=150,
+            ),
+            node(
+                "e2",
+                "end",
+                "true — the LOUD stall: the card is in the way",
+                600,
+                580,
+                w=340,
+            ),
+            node(
+                "d3",
+                "dec",
+                "v.paused && v.duration > 0 && v.readyState >= 2\n"
+                "&& st in { -1, 5 }   // unstarted / cued\n"
+                "// a real buffer is excluded: that one is on its way",
+                55,
+                750,
+                w=460,
+                h=150,
+            ),
+            node("e3", "end", "false — playing, or buffering normally", 600, 790, w=360),
+            node(
+                "d4",
+                "dec",
+                "video rect fully off the window ?\n"
+                "  !(bottom > 0 && top < innerHeight &&\n"
+                "    right > 0 && left < innerWidth)",
+                55,
+                960,
+                w=460,
+                h=150,
+            ),
+            node("e4", "end", "false — the picture is on screen", 600, 1000, w=340),
+            node(
+                "e5",
+                "end",
+                "true — the QUIET stall: media in hand, player unstarted,\n"
+                "element parked above the viewport",
+                600,
+                1140,
+                w=480,
+                h=64,
+            ),
+            node(
+                "n1",
+                "note",
+                "The page answers rather than fixes, and deliberately.\n"
+                "The reason a stalled player cannot recover on its own\n"
+                "is Chrome: a document may not start playback until it\n"
+                "has felt a real gesture, and the replacement document a\n"
+                "reload builds has felt nothing — so YouTube's own\n"
+                "\"Refresh or try again later\" is a button that cannot\n"
+                "work. Only the host can make a touch (WebEngine.tap).",
+                1120,
+                150,
+                w=480,
+                h=230,
+            ),
+            node(
+                "n2",
+                "note",
+                "state.held is the pause the host asked for. Without it\n"
+                "the ladder would chase a picture the user paused on\n"
+                "purpose and toggle the play back on. It clears on a new\n"
+                "video and whenever the picture is moving.",
+                1120,
+                420,
+                w=480,
+                h=170,
+            ),
+            node(
+                "n3",
+                "note",
+                "Both answers arrive in the 1 s state packet as\n"
+                "`stalled`, and both are what healPlayback runs on:\n"
+                "the loud one hides YouTube's card and works under it,\n"
+                "the quiet one is a black screen with nothing to read.",
+                1120,
+                620,
+                w=480,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "d0"),
+            edge("d0", "e0", "YES"),
+            edge("d0", "d1", "NO"),
+            edge("d1", "e1", "YES"),
+            edge("d1", "d2", "NO"),
+            edge("d2", "e2", "YES"),
+            edge("d2", "d3", "NO"),
+            edge("d3", "e3", "NO"),
+            edge("d3", "d4", "YES"),
+            edge("d4", "e4", "NO — it is in view"),
+            edge("d4", "e5", "YES — parked off the window"),
         ],
     ),
 ]

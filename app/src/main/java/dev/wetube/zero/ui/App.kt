@@ -439,10 +439,27 @@ fun ZeroRoot(
         }
     }
 
-    // Fullscreen means business: bars gone, and the window held to landscape.
+    // Fullscreen means business: bars gone, and the window laid the way the
+    // picture is. A portrait video in a landscape window is pillarboxed by our
+    // own doing — the two black pillars this is here to remove — so the window
+    // follows the frame's aspect instead of a fixed landscape.
     val immersive = surface == Surface.FULLSCREEN
 
-    LaunchedEffect(immersive, activity) {
+    // null follows the picture; true/false force it. The rotate button is the
+    // manual overrule, for the rare video the aspect does not describe — a
+    // portrait frame inside a landscape letterbox, or the reverse. A new video,
+    // and leaving fullscreen, both put it back to following the picture.
+    var rotatePortrait by remember { mutableStateOf<Boolean?>(null) }
+    val portraitNow = rotatePortrait ?: player.portraitVideo
+
+    LaunchedEffect(player.videoId, immersive) { rotatePortrait = null }
+
+    // The same WATCH page draws two different things, and only the host knows
+    // which: inline it is a 16:9 strip, fullscreen the whole window. `wz-full`
+    // is how the page hears about it.
+    LaunchedEffect(immersive) { engine.setFullscreen(immersive) }
+
+    LaunchedEffect(immersive, portraitNow, activity) {
         val window = activity?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
@@ -452,10 +469,13 @@ fun ZeroRoot(
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
-        activity.requestedOrientation = if (immersive) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity.requestedOrientation = when {
+            !immersive -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            // SENSOR_* rather than a locked value: it is still the user's
+            // device, so both upright and both sideways stay available within
+            // the choice the picture asked for.
+            portraitNow -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         }
     }
 
@@ -639,6 +659,10 @@ fun ZeroRoot(
                         engine.setMode(PageMode.WATCH)
                         surface = if (immersive) Surface.WATCH else Surface.FULLSCREEN
                     },
+                    // The manual overrule of the automatic choice: press it and
+                    // the window lies the other way, right now.
+                    onRotate = { rotatePortrait = !portraitNow },
+                    rotatePortrait = portraitNow,
                     onAudioOnly = {
                         engine.setMode(PageMode.AUDIO)
                         surface = Surface.AUDIO

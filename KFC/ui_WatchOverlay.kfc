@@ -96,4 +96,28 @@
       </root>
     </mxGraphModel>
   </diagram>
+  <diagram id="d88b47a13" name="the rotate button — ImmersiveTransport&#x27;s manual overrule">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="800" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="s" value="ImmersiveTransport(onRotate, rotatePortrait)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="40" width="460" height="50" as="geometry" /></mxCell>
+        <mxCell id="p1" value="Row: Back | Spacer(weight 1f) | Rotate | Minimise | Fullscreen | Settings&amp;lt;br&amp;gt;// the row&#x27;s own layout; the gear opens PlayerSheet" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="160" width="620" height="90" as="geometry" /></mxCell>
+        <mxCell id="d1" value="rotatePortrait ?" style="rhombus;whiteSpace=wrap;html=1;fillColor=#ffe6cc;strokeColor=#d79b00;" vertex="1" parent="1"><mxGeometry x="55" y="320" width="280" height="116" as="geometry" /></mxCell>
+        <mxCell id="p2" value="Icons.Filled.ScreenRotation&amp;lt;br&amp;gt;contentDescription = &quot;Rotate to portrait&quot;&amp;lt;br&amp;gt;// the icon points where the press will send it" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="520" y="300" width="440" height="110" as="geometry" /></mxCell>
+        <mxCell id="p3" value="Icons.Filled.ScreenLockLandscape&amp;lt;br&amp;gt;contentDescription = &quot;Rotate to landscape&quot;" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="520" y="440" width="440" height="90" as="geometry" /></mxCell>
+        <mxCell id="p4" value="onClick -&gt; onRotate()&amp;lt;br&amp;gt;// ZeroRoot: rotatePortrait = !portraitNow&amp;lt;br&amp;gt;// one press flips it, a second press visibly flips it back" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="480" width="440" height="110" as="geometry" /></mxCell>
+        <mxCell id="e" value="The window lies the other way" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="680" width="320" height="50" as="geometry" /></mxCell>
+        <mxCell id="n1" value="Only drawn in fullscreen: that is the one surface whose&amp;lt;br&amp;gt;shape is ours to choose, and the position — to the left&amp;lt;br&amp;gt;of the minimise button — is where the user asked for it." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="1000" y="300" width="440" height="140" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="s" target="p1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p1" target="d1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="YES — portrait now" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="NO — landscape now" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="d1" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p2" target="p4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e5" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p3" target="p4"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e6" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p4" target="e"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="ui/watch/WatchOverlay.kt — fullscreen-only, left of the minimise button" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
 </mxfile>

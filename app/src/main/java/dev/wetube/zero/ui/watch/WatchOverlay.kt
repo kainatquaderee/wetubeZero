@@ -36,6 +36,8 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.ScreenLockLandscape
+import androidx.compose.material.icons.filled.ScreenRotation
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SkipNext
@@ -118,6 +120,8 @@ fun WatchOverlay(
     onLike: () -> Unit,
     onDislike: () -> Unit,
     onShare: () -> Unit,
+    onRotate: () -> Unit,
+    rotatePortrait: Boolean,
 ) {
     var chrome by remember { mutableStateOf(true) }
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -188,6 +192,8 @@ fun WatchOverlay(
                     onFullscreen = onFullscreen,
                     onMinimise = onMinimise,
                     onSettings = { sheet = true },
+                    onRotate = onRotate,
+                    rotatePortrait = rotatePortrait,
                 )
             }
         } else {
@@ -394,6 +400,8 @@ private fun ImmersiveTransport(
     onFullscreen: () -> Unit,
     onMinimise: () -> Unit,
     onSettings: () -> Unit,
+    onRotate: () -> Unit,
+    rotatePortrait: Boolean,
 ) {
     Box(Modifier.fillMaxSize().background(ZeroPalette.ScrimSoft)) {
         Row(
@@ -404,6 +412,25 @@ private fun ImmersiveTransport(
                 Icon(Icons.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
             }
             Spacer(Modifier.weight(1f))
+            // The manual way to lie the window the other way. It is here, beside
+            // the picture controls, and only in fullscreen — that is the one
+            // place the window's shape is ours to choose. The icon points the way
+            // the press will send it, so a second press visibly does the reverse.
+            IconButton(onClick = onRotate) {
+                Icon(
+                    if (rotatePortrait) {
+                        Icons.Filled.ScreenRotation
+                    } else {
+                        Icons.Filled.ScreenLockLandscape
+                    },
+                    contentDescription = if (rotatePortrait) {
+                        "Rotate to portrait"
+                    } else {
+                        "Rotate to landscape"
+                    },
+                    tint = Color.White,
+                )
+            }
             IconButton(onClick = onMinimise) {
                 Icon(
                     Icons.Filled.PictureInPictureAlt,

@@ -93,8 +93,21 @@ data class PlayerState(
     val speed: Float = 1f,
     val captionsOn: Boolean = false,
     val loadError: String? = null,
+    /** The frame's own shape, from the page. 0 until metadata arrives. */
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
 ) {
     val hasVideo: Boolean get() = videoId.isNotEmpty()
+
+    /**
+     * Whether the picture stands up rather than lies down.
+     *
+     * Fullscreen asks the window to match this: a portrait video in a landscape
+     * window is pillarboxed by our own doing, which is the bug this exists to
+     * stop. Unknown dimensions are not portrait — a landscape window is the
+     * safer guess while the metadata is still arriving.
+     */
+    val portraitVideo: Boolean get() = videoWidth > 0 && videoHeight > videoWidth
 }
 
 /**
@@ -243,6 +256,10 @@ class WebEngine(
     private val _mode = MutableStateFlow(PageMode.BROWSE)
     val mode: StateFlow<PageMode> = _mode.asStateFlow()
 
+    /** The host's fullscreen surface, as the page knows it. See [setFullscreen]. */
+    @Volatile
+    private var fullscreen = false
+
     private val _blocked = MutableStateFlow(0)
     val blocked: StateFlow<Int> = _blocked.asStateFlow()
 
@@ -294,6 +311,23 @@ class WebEngine(
      */
     private var stallShortId = ""
     private var stallTappedAt = 0L
+
+    /**
+     * The video whose picture died, and how far down the recovery ladder we are.
+     *
+     * See [healPlayback]. [healSince] is the last moment the picture was actually
+     * moving, which is what makes the ladder's budget per episode rather than
+     * per video, and [healPositionMs] is the last second it was moving at — the
+     * player reports zero for the video it has given up on, so the position has
+     * to be remembered before it goes.
+     */
+    private var healId = ""
+    private var healTries = 0
+    private var healAt = 0L
+    private var healSince = 0L
+    private var healPositionMs = 0L
+    private var healing = false
+
     private var sponsorJob: Job? = null
     private val pending = ArrayDeque<Pair<String, String>>()
 
@@ -512,6 +546,21 @@ class WebEngine(
         if (_mode.value == mode) return
         _mode.value = mode
         cmd("mode", quote(mode.name))
+    }
+
+    /**
+     * Whether the host's fullscreen surface is showing.
+     *
+     * Fullscreen is not a page mode: it is the same WATCH page with the player
+     * opened out from its inline 16:9 strip to the whole window. The page needs
+     * to know which of the two it is drawing, and it cannot tell — the host's
+     * surface is not visible to it — so it is told, and told again on every new
+     * document (`onReady`), the same way the mode is.
+     */
+    fun setFullscreen(on: Boolean) {
+        if (fullscreen == on) return
+        fullscreen = on
+        cmd("full", on.toString())
     }
 
     fun onHostStarted() {
@@ -1065,6 +1114,7 @@ class WebEngine(
         // not re-send an unchanged mode — so the mode is pushed again here or
         // the page falls back to BROWSE behind a watch screen.
         cmd("mode", quote(_mode.value.name))
+        cmd("full", fullscreen.toString())
         pushSettings()
         while (pending.isNotEmpty()) {
             val (name, arg) = pending.removeFirst()
@@ -1109,6 +1159,8 @@ class WebEngine(
             adPlaying = o.optBoolean("ad", false),
             speed = o.optDouble("speed", 1.0).toFloat(),
             captionsOn = o.optBoolean("captions", false),
+            videoWidth = o.optInt("vw", 0),
+            videoHeight = o.optInt("vh", 0),
         )
         // While the fallback owns playback the page reports itself paused on
         // every tick; taking that at face value would flip the notification
@@ -1129,7 +1181,126 @@ class WebEngine(
         }
         startResumedTrack(page)
         startPendingPlay(page)
+        healPlayback(page, o.optBoolean("stalled", false))
         publishNow()
+    }
+
+    /**
+     * Revives a picture YouTube has given up on.
+     *
+     * The page reports the shape it cannot fix (see `playbackStalled` in the
+     * page half) — a watch page whose player is unstarted, or one showing
+     * YouTube's own error card. Left alone it stays that way, and the reason is
+     * not the stream: Chrome will not let a document start playback until it has
+     * felt a real user gesture, and the *replacement* document a retry builds
+     * has felt nothing. YouTube's own "Refresh or try again later" is therefore
+     * a button that cannot work, and the reloads this app used to answer a
+     * failure with could not either. Only a real touch revives it, only the host
+     * can make one, so the ladder is here.
+     *
+     * One rung per [HEAL_STEP_MS] for as long as the picture stays dead,
+     * cheapest first:
+     *
+     *  1. the gesture and a play behind it — the same touch-gated play every
+     *     press uses, which is the rung that fixes this;
+     *  2. again, because activation is spent by the tap and a player still
+     *     building its source can miss it;
+     *  3. re-cue the video at the second it died on, which rebuilds a source
+     *     that has gone dead, then tap;
+     *  4. the same, for a player that needed the new source before it could take
+     *     the gesture;
+     *  5. a fresh document, with the play remembered so the new one is touched;
+     *     and if that fails too, stop, and hand the screen back to YouTube's card
+     *     — a message the user can read beats a black rectangle we keep hitting.
+     *
+     * Nothing happens while an autoplay we armed ourselves is still pending
+     * ([pendingPlayId]): that request is already going to spend a touch on this
+     * video, and a second one in the same second would toggle the play it just
+     * started. A picture that has moved for [HEAL_HEALTHY_MS] has healed itself,
+     * so the budget starts again at rung one — and anything that means playback
+     * is fine clears the whole thing: the fallback owning the sound, a video the
+     * user is holding on pause, a different video.
+     */
+    private fun healPlayback(page: PlayerState, stalled: Boolean) {
+        val now = SystemClock.elapsedRealtime()
+        if (page.playing) {
+            // Alive. Where it is matters: a player that has given up reports
+            // zero, so a recovery after this one has to resume from here.
+            healSince = now
+            healPositionMs = page.positionMs
+            clearHeal()
+            return
+        }
+        val id = page.videoId
+        if (!stalled || id.isEmpty() || audio.active) {
+            clearHeal()
+            return
+        }
+        if (id != healId) {
+            healId = id
+            healTries = 0
+            healPositionMs = 0L
+            healSince = now
+            healAt = now + HEAL_QUIET_MS
+        }
+        if (now - healSince >= HEAL_HEALTHY_MS) healTries = 0
+        if (healTries >= HEAL_MAX_TRIES) {
+            // Out of rungs. YouTube's own card goes back up, and stays up: there
+            // is nothing left here that would not be the same failure again.
+            setHealing(false)
+            return
+        }
+        if (pendingPlayId == id || now < healAt) return
+        healTries++
+        healAt = now + HEAL_STEP_MS
+        setHealing(true)
+        when (healTries) {
+            1, 2 -> {
+                Log.w(TAG, "playback stalled on $id — asking for the gesture ($healTries)")
+                cmd("play")
+            }
+            3, 4 -> {
+                Log.w(TAG, "playback stalled on $id — re-cueing at ${healPositionMs / 1000}s")
+                cmd("recue", seconds(healPositionMs))
+                cmd("play")
+            }
+            else -> {
+                Log.w(TAG, "playback stalled on $id — new document at ${healPositionMs / 1000}s")
+                openFresh(id)
+            }
+        }
+    }
+
+    /**
+     * A new document for a video that is already broken.
+     *
+     * The last rung of [healPlayback], and the only one that reaches a page
+     * whose player object is the dead part. The URL carries the second it died
+     * on so the picture comes back where it was, and the play is remembered so
+     * [startPendingPlay] spends a real touch the moment the new document reports
+     * the video — the path a link from another app already takes.
+     */
+    private fun openFresh(id: String) {
+        val at = healPositionMs / 1000L
+        pendingPlayId = id
+        pendingPlayUntil = SystemClock.elapsedRealtime() + AUTOPLAY_MS
+        load(if (at > 0L) watchUrl(id) + "&t=" + at + "s" else watchUrl(id))
+    }
+
+    /** Back to nothing happening, without forgetting the episode's budget. */
+    private fun clearHeal() {
+        healAt = 0L
+        setHealing(false)
+    }
+
+    /**
+     * Whether our own recovery is holding the screen, so YouTube's error card is
+     * out of the way while it works. Sent only when it changes.
+     */
+    private fun setHealing(on: Boolean) {
+        if (healing == on) return
+        healing = on
+        cmd("healing", on.toString())
     }
 
     /**
@@ -1625,6 +1796,30 @@ class WebEngine(
          * what starts the Short — a second one would pause it.
          */
         private const val SHORTS_STALL_COOLDOWN_MS = 3_000L
+
+        /**
+         * How long a recovered picture must have been moving before the ladder's
+         * budget is treated as spent again.
+         *
+         * A recovery is per episode, not per video: a stream that comes back for
+         * a moment and dies again is still the same failure, and running the
+         * ladder six more times for it would be a loop with extra steps. A
+         * picture that has been alive this long has plainly been fixed.
+         */
+        private const val HEAL_HEALTHY_MS = 5_000L
+
+        /** How long a dead picture is left alone before the first rung. */
+        private const val HEAL_QUIET_MS = 2_500L
+
+        /** Between rungs. One page report, so the picture has time to answer. */
+        private const val HEAL_STEP_MS = 2_000L
+
+        /**
+         * Rungs in total. Past these the failure is not one a touch can fix, and
+         * YouTube's own message is more use to the user than a black rectangle
+         * being hit again.
+         */
+        private const val HEAL_MAX_TRIES = 5
 
         /**
          * How long a video we opened ourselves is given to appear and start. The
