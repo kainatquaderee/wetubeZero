@@ -256,6 +256,28 @@ class WebEngine(
     private val _mode = MutableStateFlow(PageMode.BROWSE)
     val mode: StateFlow<PageMode> = _mode.asStateFlow()
 
+    /**
+     * The address the WebView is on, taken down as it changes.
+     *
+     * The host's chrome is a frame around pages it did not draw, so it cannot
+     * ask the page what it is: the search screen has to know that it is a search
+     * screen — to show the words the user typed rather than the tab's name — and
+     * the address is the only thing that says so. See `searchQueryOf`.
+     */
+    private val _url = MutableStateFlow("")
+    val url: StateFlow<String> = _url.asStateFlow()
+
+    /**
+     * Guest mode: the page is being loaded as a stranger.
+     *
+     * Held here rather than in the shell because the thing it describes — a
+     * WebView not sending its cookies — outlives any Composition: a rotation
+     * rebuilds the shell, and a shell that kept its own copy of this would say
+     * "signed in" over a page that is not.
+     */
+    private val _guest = MutableStateFlow(settings.current.guest)
+    val guest: StateFlow<Boolean> = _guest.asStateFlow()
+
     /** The host's fullscreen surface, as the page knows it. See [setFullscreen]. */
     @Volatile
     private var fullscreen = false
@@ -469,10 +491,7 @@ class WebEngine(
             userAgentString = MOBILE_UA
         }
 
-        CookieManager.getInstance().apply {
-            setAcceptCookie(true)
-            setAcceptThirdPartyCookies(web, true)
-        }
+        applyCookiePolicy(web)
 
         web.addJavascriptInterface(WebBridge(this), WebBridge.NAME)
         web.webViewClient = ZeroClient()
@@ -540,6 +559,45 @@ class WebEngine(
     fun goHome() {
         setMode(PageMode.BROWSE)
         main.post { view.loadUrl(dev.wetube.zero.core.HOME_URL) }
+    }
+
+    /**
+     * Incognito, as an Android WebView can have it: a closed door, not a second
+     * room.
+     *
+     * A WebView has no jar of its own to hide in — `CookieManager` is the
+     * application's, and every instance reads the same one — so what guest mode
+     * turns off is the *sending* of it. `setAcceptCookie(false)` stops each
+     * request carrying the cookies the jar holds and stops new ones being taken
+     * in, so YouTube answers as it does for a stranger and the visit leaves
+     * nothing behind. The jar itself is not touched by any of this: `true` sends
+     * exactly the cookies it always held, so the account comes back the instant
+     * the door opens, and nothing here can cost the user their session. That is
+     * the whole reason it is a switch and not a wipe.
+     *
+     * No navigation: the shell decides where guest mode lands. The choice is
+     * remembered, because the cookie policy it describes outlives this process:
+     * a restart while in guest must not quietly sign the user back in.
+     */
+    fun setGuest(guest: Boolean) {
+        if (_guest.value == guest) return
+        _guest.value = guest
+        settings.update { it.copy(guest = guest) }
+        applyCookiePolicy(view)
+    }
+
+    /**
+     * The one place the two halves of guest mode are set together: the
+     * application-wide switch, and this WebView's own third-party rule. Split
+     * across two call sites they could disagree, and a guest session carrying
+     * DoubleClick's cookies is not what was promised.
+     */
+    private fun applyCookiePolicy(web: WebView) {
+        val accept = !_guest.value
+        CookieManager.getInstance().apply {
+            setAcceptCookie(accept)
+            setAcceptThirdPartyCookies(web, accept)
+        }
     }
 
     fun setMode(mode: PageMode) {
@@ -1691,8 +1749,22 @@ class WebEngine(
             return false
         }
 
+        /**
+         * Every address the page lands on, including the ones that never load a
+         * document.
+         *
+         * YouTube's phone web app talks to itself over `history.pushState`, so a
+         * navigation is not always a page load. This callback sees both, which is
+         * why the shell learns where it is here as well as in `onPageStarted` —
+         * a search done in place must not leave the header saying "Home".
+         */
+        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
+            _url.value = url.orEmpty()
+        }
+
         override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
             ready = false
+            _url.value = url.orEmpty()
             allowAutoplay()
             // Only needed on a WebView too old for document-start scripts.
             if (!documentStartSupported && script.isNotEmpty()) {

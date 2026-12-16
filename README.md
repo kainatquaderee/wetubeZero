@@ -7,6 +7,12 @@ a native, minimal shell around it.
 Package `dev.wetube.zero`. One module, one Activity, one WebView that is never
 destroyed.
 
+wetubeZero is **unofficial**: it is not made by YouTube or Google, not endorsed by
+them and not connected to them. Everything it displays — the videos, the account,
+the recommendations — is YouTube's own website, drawn by the browser built into the
+phone. On a fresh install the app says so once, on its first screen, before anything
+else loads.
+
 ---
 
 ## Why a web engine
@@ -338,7 +344,7 @@ asserts the packaged manifest against the workflow's `WETUBE_VERSION_*` values, 
 Pushing a `v*` tag is the whole release:
 
 ```sh
-git tag v0.1.1 && git push origin v0.1.1
+git tag v0.1.2 && git push origin v0.1.2
 ```
 
 The `android` job builds and verifies both APKs; the `publish` job (the only job with
@@ -384,6 +390,25 @@ python3 KFC/tools/gen.py          # rewrite every .kfc from KFC/tools/specs/*.py
 
 Edit a spec, regenerate, and the pictures follow the code. `KFC/.hashs` is a local
 `sha256  mtime  path` manifest used to notice which diagrams changed.
+
+---
+
+## Credits
+
+wetubeZero is written and maintained by one person; the About screen names them,
+links their GitHub profile and links the source. Those values are not typed into the
+source tree — they live in `.SECRETS.env` (gitignored) and are rendered into
+`core/Credits.kt` by a template at build time:
+
+```sh
+~/.config/opencode/skills/piim-secrets/scripts/secrets.sh \
+  sub tools/credits/Credits.kt.tmpl \
+      app/src/main/java/dev/wetube/zero/core/Credits.kt
+```
+
+`.SECRETS.env` keys: `GITHUB_USERNAME` (display name), `GITHUB_ACCOUNT_NAME` (handle,
+no `@`), `GITHUB_PROFILE` (profile URL). The rendered `Credits.kt` is committed, so
+local, CI and release builds all show the same names.
 
 ---
 

@@ -53,6 +53,24 @@ fun searchUrl(query: String): String =
     "https://m.youtube.com/results?search_query=" + URLEncoder.encode(query.trim(), "UTF-8")
 
 /**
+ * The words a results page is answering, or null when the page is not one.
+ *
+ * The shell's header is a frame around a page it did not draw, so it cannot ask
+ * the page what it is — and after a search it went on saying "Home", which is a
+ * lie the user can see. The address is the only thing that says a search
+ * happened, so the header reads it here: [searchUrl] writes this page and this
+ * function reads it back.
+ */
+fun searchQueryOf(url: String?): String? {
+    if (url.isNullOrBlank()) return null
+    val parsed = runCatching { URL(url) }.getOrNull() ?: return null
+    val host = parsed.host?.lowercase()?.removePrefix("www.") ?: return null
+    if (!(host.endsWith("youtube.com") || host.endsWith("youtube-nocookie.com"))) return null
+    if (!parsed.path.orEmpty().startsWith("/results")) return null
+    return queryValue(parsed.query, "search_query")?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+/**
  * The video id carried by any watch / Shorts / live / embed link, or null.
  *
  * The host check is a real suffix check (`evil-youtu.be.example` must not match)

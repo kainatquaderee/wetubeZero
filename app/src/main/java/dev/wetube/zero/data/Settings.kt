@@ -36,6 +36,25 @@ data class AppSettings(
     val keepScreenOn: Boolean = true,
     val startPage: String = "home",
     val downloadLimitMb: Int = 0,
+    /**
+     * Whether the WebView is browsing as a stranger.
+     *
+     * Shell state rather than a preference, but it is kept here because it has
+     * to outlive the process: the cookies it suppresses do. A restart that came
+     * back signed in while the You tab still said "guest" would be a lie, and
+     * guest mode would be worth nothing to anyone who noticed.
+     */
+    val guest: Boolean = false,
+    /**
+     * Whether the first-run notice has been read.
+     *
+     * False on a fresh install, and once more after "Reset everything", so the
+     * statement of what this app is — and is not — is read before anything else
+     * is: a client for somebody else's service owes its user that much up front,
+     * not buried in an About screen. It lives in prefs rather than in memory
+     * because it is a fact about this installation, not about this process.
+     */
+    val disclaimerAccepted: Boolean = false,
 )
 
 /**
@@ -79,6 +98,8 @@ class SettingsStore(context: Context) {
         keepScreenOn = prefs.getBoolean("keep_screen_on", true),
         startPage = prefs.getString("start_page", "home").orEmpty(),
         downloadLimitMb = prefs.getInt("download_limit_mb", 0),
+        guest = prefs.getBoolean("guest", false),
+        disclaimerAccepted = prefs.getBoolean("disclaimer_accepted", false),
     )
 
     private fun write(s: AppSettings) {
@@ -103,6 +124,8 @@ class SettingsStore(context: Context) {
             .putBoolean("keep_screen_on", s.keepScreenOn)
             .putString("start_page", s.startPage)
             .putInt("download_limit_mb", s.downloadLimitMb)
+            .putBoolean("guest", s.guest)
+            .putBoolean("disclaimer_accepted", s.disclaimerAccepted)
             .apply()
     }
 

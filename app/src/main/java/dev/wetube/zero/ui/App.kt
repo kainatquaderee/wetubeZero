@@ -4,7 +4,10 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,6 +17,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,6 +42,7 @@ import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
@@ -49,6 +54,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.SwitchAccount
 import androidx.compose.material.icons.filled.VideoLibrary
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -90,6 +96,7 @@ import dev.wetube.zero.core.LIBRARY_URL
 import dev.wetube.zero.core.SHORTS_URL
 import dev.wetube.zero.core.SUBS_URL
 import dev.wetube.zero.core.YOU_URL
+import dev.wetube.zero.core.searchQueryOf
 import dev.wetube.zero.core.searchUrl
 import dev.wetube.zero.core.startPageUrl
 import dev.wetube.zero.core.shortsUrl
@@ -178,6 +185,8 @@ fun ZeroRoot(
     val dislikes by engine.dislikes.collectAsStateWithLifecycle()
     val related by engine.related.collectAsStateWithLifecycle()
     val channelPage by engine.channelPage.collectAsStateWithLifecycle()
+    val pageUrl by engine.url.collectAsStateWithLifecycle()
+    val guest by engine.guest.collectAsStateWithLifecycle()
     val saved by downloads.items.collectAsStateWithLifecycle()
 
     // The rail's images are known before the rail is: the moment the page
@@ -439,6 +448,29 @@ fun ZeroRoot(
         }
     }
 
+    /**
+     * Guest, the way a browser's incognito window is: the same app with the
+     * door shut.
+     *
+     * Nothing is signed out and nothing is deleted — the engine simply stops
+     * sending the cookies it holds, so YouTube answers as it does for a
+     * stranger, and going back is flipping the same switch. It is a toggle
+     * because that is all it is: the account never left, so there is nothing to
+     * warn about and no way back to ask for. Home is loaded on the way in and on
+     * the way out because both are new sessions — the page on screen was fetched
+     * under the other one.
+     */
+    val toggleGuest: () -> Unit = {
+        val next = !guest
+        engine.setGuest(next)
+        overlay = null
+        accountsSignIn = false
+        tab = ZeroTab.HOME
+        pageScreen = null
+        surface = Surface.BROWSE
+        engine.load(HOME_URL)
+    }
+
     // Fullscreen means business: bars gone, and the window laid the way the
     // picture is. A portrait video in a landscape window is pillarboxed by our
     // own doing — the two black pillars this is here to remove — so the window
@@ -575,6 +607,7 @@ fun ZeroRoot(
                 rows = accounts,
                 current = account,
                 signIn = accountsSignIn,
+                guest = guest,
                 onClose = closeAccounts,
                 onBack = {
                     accountsSignIn = false
@@ -588,6 +621,7 @@ fun ZeroRoot(
                     accountsSignIn = true
                     engine.load(ADD_ACCOUNT_URL)
                 },
+                onToggleGuest = toggleGuest,
             )
 
             overlay == Overlay.DOWNLOADS -> NativeScreen("Downloads", { overlay = null }) {
@@ -613,6 +647,7 @@ fun ZeroRoot(
             // thing — which is also what the Library tab already is.
             surface == Surface.YOU -> YouScreen(
                 account = account,
+                guest = guest,
                 onAccounts = openAccounts,
                 tab = tab,
                 onTab = openTab,
@@ -756,8 +791,11 @@ fun ZeroRoot(
                 BrowseChrome(
                     tab = tab,
                     blocked = blocked,
+                    url = pageUrl,
                     onTab = openTab,
                     onSearch = { query -> engine.load(searchUrl(query)) },
+                    onBack = { engine.goBack() },
+                    onClearSearch = { openTab(tab) },
                     onOpen = { which ->
                         overlay = which
                         engine.setMode(PageMode.BROWSE)
@@ -793,6 +831,95 @@ fun ZeroRoot(
                 )
             }
         }
+
+        // What this is, before what it shows. Drawn over the shell rather than
+        // instead of it, so the one WebView stays attached and the page keeps
+        // loading behind a fresh install's first screen. It is read once: the
+        // flag lives in prefs, and only a data wipe or "Reset everything"
+        // brings it back.
+        if (!app.disclaimerAccepted) {
+            FirstRunNotice { settings.update { it.copy(disclaimerAccepted = true) } }
+        }
+    }
+}
+
+/**
+ * The notice a fresh install reads before anything else.
+ *
+ * A client for somebody else's service owes its user this up front, in plain
+ * words, rather than buried in an About screen: it is not YouTube, it is not
+ * affiliated with YouTube, and what it displays is YouTube's own website. The
+ * only way off it is the one button, because there is nothing here to decide —
+ * it is a statement, not a preference.
+ */
+@Composable
+private fun FirstRunNotice(onAccept: () -> Unit) {
+    // Scrolls because a first launch can happen in landscape, where this text
+    // is taller than the window; the leading spacer is what keeps it off the
+    // very top of a portrait screen.
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ZeroPalette.Canvas)
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 28.dp),
+    ) {
+        SpacerHeight(72)
+        Text(
+            text = "wetubeZero",
+            style = MaterialTheme.typography.headlineMedium,
+            color = ZeroPalette.Text,
+        )
+        Text(
+            text = "An unofficial, open-source YouTube client",
+            style = MaterialTheme.typography.labelLarge,
+            color = ZeroPalette.Accent,
+            modifier = Modifier.padding(top = 4.dp),
+        )
+
+        Text(
+            text = "This app is not made by YouTube or Google, and is not connected to " +
+                "them in any way. Everything you see in it — the videos, the account, " +
+                "the recommendations — is YouTube's own website, drawn by the browser " +
+                "built into this app. We own none of it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = ZeroPalette.Muted,
+            modifier = Modifier.padding(top = 26.dp),
+        )
+        Text(
+            text = "wetubeZero is free, open-source software. It has no servers and no " +
+                "account of its own: the browser talks to YouTube exactly as your " +
+                "usual one would, with ad blocking, SponsorBlock and downloads " +
+                "layered on top of it.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = ZeroPalette.Muted,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+        Text(
+            text = "YouTube is a trademark of Google LLC, named here only to say what " +
+                "this app displays.",
+            style = MaterialTheme.typography.labelSmall,
+            color = ZeroPalette.Dim,
+            modifier = Modifier.padding(top = 14.dp),
+        )
+
+        SpacerHeight(36)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(50.dp)
+                .background(ZeroPalette.Text, RoundedCornerShape(999.dp))
+                .clickable(onClick = onAccept),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "I understand",
+                style = MaterialTheme.typography.titleSmall,
+                color = ZeroPalette.Canvas,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        SpacerHeight(8)
     }
 }
 
@@ -981,13 +1108,14 @@ private fun NativeScreen(
 @Composable
 private fun YouScreen(
     account: AccountInfo?,
+    guest: Boolean,
     onAccounts: () -> Unit,
     tab: ZeroTab,
     onTab: (ZeroTab) -> Unit,
     settings: @Composable () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(ZeroPalette.Canvas)) {
-        AccountCard(account = account, onClick = onAccounts)
+        AccountCard(account = account, guest = guest, onClick = onAccounts)
         // The settings list owns its own scroll, so it gets the rest of the
         // window and the card stays where the thumb can find it.
         Box(Modifier.weight(1f)) { settings() }
@@ -995,10 +1123,25 @@ private fun YouScreen(
     }
 }
 
-/** Who is signed in, and the way to the accounts overlay. */
+/**
+ * Who is signed in, and the way to the accounts overlay.
+ *
+ * In guest the page is signed out, so the name it last reported is not who is
+ * on screen any more: the card says so plainly rather than wearing the account
+ * like a costume. Tapping it is still the way to the switch — that is where
+ * guest is left from too.
+ */
 @Composable
-private fun AccountCard(account: AccountInfo?, onClick: () -> Unit) {
+private fun AccountCard(account: AccountInfo?, guest: Boolean, onClick: () -> Unit) {
     val avatar = account?.avatar.orEmpty()
+    val name = when {
+        guest -> "Guest"
+        else -> account?.name?.takeIf { it.isNotBlank() } ?: "Not signed in"
+    }
+    val subtitle = when {
+        guest -> "Watching without an account"
+        else -> account?.handle?.takeIf { it.isNotBlank() } ?: "Tap to add an account"
+    }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1009,7 +1152,7 @@ private fun AccountCard(account: AccountInfo?, onClick: () -> Unit) {
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (avatar.isEmpty()) {
+        if (guest || avatar.isEmpty()) {
             Box(
                 modifier = Modifier
                     .size(44.dp)
@@ -1017,7 +1160,11 @@ private fun AccountCard(account: AccountInfo?, onClick: () -> Unit) {
                     .background(ZeroPalette.Raised),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Filled.Person, contentDescription = null, tint = ZeroPalette.Muted)
+                Icon(
+                    imageVector = if (guest) Icons.Filled.VisibilityOff else Icons.Filled.Person,
+                    contentDescription = null,
+                    tint = ZeroPalette.Muted,
+                )
             }
         } else {
             Thumb(
@@ -1029,14 +1176,14 @@ private fun AccountCard(account: AccountInfo?, onClick: () -> Unit) {
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
-                text = account?.name?.takeIf { it.isNotBlank() } ?: "Not signed in",
+                text = name,
                 style = MaterialTheme.typography.titleMedium,
                 color = ZeroPalette.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = account?.handle?.takeIf { it.isNotBlank() } ?: "Tap to add an account",
+                text = subtitle,
                 style = MaterialTheme.typography.labelMedium,
                 color = ZeroPalette.Muted,
                 maxLines = 1,
@@ -1060,17 +1207,27 @@ private fun AccountCard(account: AccountInfo?, onClick: () -> Unit) {
  * sign-in page shown as it is, because a password belongs to Google's form and
  * nowhere else. Nothing about the accounts is copied: the switch is a real touch
  * on Google's own row, so the session is Google's own throughout.
+ *
+ * Guest is the last row and it is always there. It is not an account, which is
+ * why it is not with them: it is the way to be nobody in particular, and the
+ * way back, depending on which side of it you are on. It asks nothing, because
+ * it takes nothing away — see [WebEngine.setGuest]. While it is on, Google's
+ * own chooser is signed out and has no rows to offer, so the list gives way to
+ * the one row that matters.
  */
 @Composable
 private fun AccountsScreen(
     rows: List<AccountRow>,
     current: AccountInfo?,
     signIn: Boolean,
+    guest: Boolean,
     onClose: () -> Unit,
     onBack: () -> Unit,
     onPick: (AccountRow) -> Unit,
     onAdd: () -> Unit,
+    onToggleGuest: () -> Unit,
 ) {
+
     if (signIn) {
         // Only the bar is drawn: everything under it is Google's page, left
         // exactly as Google renders it.
@@ -1119,35 +1276,80 @@ private fun AccountsScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(bottom = 32.dp),
         ) {
-            // The chooser renders a beat after its own bootstrap, so an empty
-            // list is a "not yet", not a "none".
-            if (rows.isEmpty()) {
+            // While signed in, the chooser renders a beat after its own
+            // bootstrap, so an empty list is a "not yet", not a "none". While a
+            // guest, it is neither: the page is signed out on purpose, so the
+            // list is left out and the note says why.
+            if (guest) {
                 Text(
-                    text = "Looking for accounts…",
+                    text = "You're browsing as a guest. Nothing is saved to this " +
+                        "device, and your account is still signed in — leave guest " +
+                        "to go back to it.",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = ZeroPalette.Dim,
-                    modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                    color = ZeroPalette.Muted,
+                    modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 10.dp),
                 )
+            } else {
+                if (rows.isEmpty()) {
+                    Text(
+                        text = "Looking for accounts…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ZeroPalette.Dim,
+                        modifier = Modifier.padding(start = 16.dp, top = 8.dp, bottom = 8.dp),
+                    )
+                }
+                rows.forEach { row ->
+                    AccountListRow(
+                        row = row,
+                        current = isCurrentAccount(row, current),
+                        onClick = { onPick(row) },
+                    )
+                }
+                if (rows.isNotEmpty()) RowDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(Icons.Filled.Add, contentDescription = null, tint = ZeroPalette.Accent)
+                    Spacer(Modifier.width(14.dp))
+                    Text(
+                        text = "Add account",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ZeroPalette.Text,
+                    )
+                }
             }
-            rows.forEach { row ->
-                AccountListRow(
-                    row = row,
-                    current = isCurrentAccount(row, current),
-                    onClick = { onPick(row) },
-                )
-            }
-            if (rows.isNotEmpty()) RowDivider()
+            // Not an account at all, which is why it is not with them: it is the
+            // way to be nobody in particular, and the way back. It is always
+            // here — signed in or not, the state it leaves you in is the state
+            // it starts from.
+            RowDivider()
             Row(
-                modifier = Modifier.fillMaxWidth().clickable(onClick = onAdd).padding(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onToggleGuest)
+                    .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Add, contentDescription = null, tint = ZeroPalette.Accent)
-                Spacer(Modifier.width(14.dp))
-                Text(
-                    text = "Add account",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = ZeroPalette.Text,
+                Icon(
+                    imageVector = if (guest) Icons.Filled.Person else Icons.Filled.VisibilityOff,
+                    contentDescription = null,
+                    tint = ZeroPalette.Muted,
                 )
+                Spacer(Modifier.width(14.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = if (guest) "Leave guest" else "Guest",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ZeroPalette.Text,
+                    )
+                    Text(
+                        text = if (guest) "Return to your account"
+                        else "Watch without an account, saving nothing to this device",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZeroPalette.Dim,
+                    )
+                }
             }
         }
     }
@@ -1256,14 +1458,74 @@ private fun PageBackButton(onClick: () -> Unit, topLeft: Boolean = false) {
 private fun BrowseChrome(
     tab: ZeroTab,
     blocked: Int,
+    url: String,
     onTab: (ZeroTab) -> Unit,
     onSearch: (String) -> Unit,
+    onBack: () -> Unit,
+    onClearSearch: () -> Unit,
     onOpen: (Overlay) -> Unit,
 ) {
-    var menu by remember { mutableStateOf(false) }
+    // Which search the page under this bar is answering, if any. That is the
+    // whole point of the bar: a results page is not the Home tab, and a header
+    // that keeps saying "Home" is wrong. See `searchQueryOf`.
+    val results = remember(url) { searchQueryOf(url) }
+
     var searching by remember { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val focus = remember { FocusRequester() }
+
+    // A search that has been sent off owns the bar until the page answers it, so
+    // the user's words stay put across the navigation instead of the header
+    // falling back to the tab's name and looking as though nothing happened.
+    LaunchedEffect(url) {
+        if (submitted && searchQueryOf(url) != null) {
+            submitted = false
+            searching = false
+            query = ""
+        }
+    }
+
+    val send: (String) -> Unit = { words ->
+        val wanted = words.trim()
+        if (wanted.isNotEmpty()) {
+            if (wanted == results) {
+                // Already showing this search: there is no navigation to wait for.
+                searching = false
+                query = ""
+            } else {
+                submitted = true
+                onSearch(wanted)
+            }
+        }
+    }
+
+    // Voice search, through the phone's own recogniser. It is a separate app that
+    // owns the microphone, so nothing here records and no permission is asked
+    // for — and a device with no recogniser simply does nothing.
+    val voice = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                ?.firstOrNull()
+                ?.takeIf { it.isNotBlank() }
+                ?.let(send)
+        }
+    }
+    val listen: () -> Unit = {
+        runCatching {
+            voice.launch(
+                Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                    .putExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                        RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                    )
+                    .putExtra(RecognizerIntent.EXTRA_PROMPT, "Search YouTube")
+            )
+        }
+        Unit
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(
@@ -1277,10 +1539,7 @@ private fun BrowseChrome(
                     placeholder = { Text("Search YouTube", color = ZeroPalette.Dim) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = {
-                        if (query.isNotBlank()) onSearch(query)
-                        searching = false
-                    }),
+                    keyboardActions = KeyboardActions(onSearch = { send(query) }),
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = Color.Transparent,
                         unfocusedContainerColor = Color.Transparent,
@@ -1293,9 +1552,32 @@ private fun BrowseChrome(
                     modifier = Modifier.weight(1f).focusRequester(focus),
                 )
                 LaunchedEffect(Unit) { focus.requestFocus() }
-                IconButton(onClick = { searching = false; query = "" }) {
+                IconButton(onClick = { searching = false; submitted = false; query = "" }) {
                     Icon(Icons.Filled.Close, contentDescription = "Cancel", tint = ZeroPalette.Muted)
                 }
+            } else if (results != null) {
+                // A results page carries the search back: the way out, the words
+                // the page is answering, a way to say them aloud, and the menu.
+                IconButton(onClick = onBack) {
+                    Icon(
+                        Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        tint = ZeroPalette.Text,
+                    )
+                }
+                SearchField(
+                    text = results,
+                    onEdit = { query = results; searching = true },
+                    onClear = onClearSearch,
+                )
+                IconButton(onClick = listen) {
+                    Icon(
+                        Icons.Filled.Mic,
+                        contentDescription = "Voice search",
+                        tint = ZeroPalette.Text,
+                    )
+                }
+                ChromeMenu(onOpen)
             } else {
                 Text(
                     text = tab.label,
@@ -1310,31 +1592,76 @@ private fun BrowseChrome(
                 IconButton(onClick = { searching = true }) {
                     Icon(Icons.Filled.Search, contentDescription = "Search", tint = ZeroPalette.Text)
                 }
-                Box {
-                    IconButton(onClick = { menu = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = ZeroPalette.Text)
-                    }
-                    // Anchored to the button, not to the bar: a menu that opened
-                    // under the app title would be pointing at the wrong thing.
-                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Downloads") },
-                            leadingIcon = { Icon(Icons.Filled.Download, null) },
-                            onClick = { menu = false; onOpen(Overlay.DOWNLOADS) },
-                        )
-                        DropdownMenuItem(
-                            text = { Text("About") },
-                            leadingIcon = { Icon(Icons.Filled.Info, null) },
-                            onClick = { menu = false; onOpen(Overlay.ABOUT) },
-                        )
-                    }
-                }
+                ChromeMenu(onOpen)
             }
         }
 
         Spacer(Modifier.weight(1f))
 
         ZeroBottomBar(tab = tab, onTab = onTab)
+    }
+}
+
+/**
+ * The words a results page is answering, in the rounded field YouTube's own bar
+ * draws: the text on the left, a clear X on the right.
+ *
+ * Tapping the words reopens the search with them in place; the X drops the
+ * search altogether — the words, and the results they fetched.
+ */
+@Composable
+private fun RowScope.SearchField(text: String, onEdit: () -> Unit, onClear: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .weight(1f)
+            .height(40.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(ZeroPalette.Raised)
+            .clickable(onClick = onEdit)
+            .padding(start = 16.dp, end = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            color = ZeroPalette.Text,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(onClick = onClear, modifier = Modifier.size(32.dp)) {
+            Icon(
+                Icons.Filled.Close,
+                contentDescription = "Clear search",
+                tint = ZeroPalette.Muted,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+/** The overflow button, worn by both headers: it belongs to the shell, not the page. */
+@Composable
+private fun ChromeMenu(onOpen: (Overlay) -> Unit) {
+    var menu by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { menu = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = "More", tint = ZeroPalette.Text)
+        }
+        // Anchored to the button, not to the bar: a menu that opened under the
+        // app title would be pointing at the wrong thing.
+        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Downloads") },
+                leadingIcon = { Icon(Icons.Filled.Download, null) },
+                onClick = { menu = false; onOpen(Overlay.DOWNLOADS) },
+            )
+            DropdownMenuItem(
+                text = { Text("About") },
+                leadingIcon = { Icon(Icons.Filled.Info, null) },
+                onClick = { menu = false; onOpen(Overlay.ABOUT) },
+            )
+        }
     }
 }
 

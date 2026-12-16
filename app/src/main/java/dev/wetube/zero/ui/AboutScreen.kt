@@ -10,7 +10,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalContext
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import dev.wetube.zero.BuildConfig
+import dev.wetube.zero.core.Credits
 import dev.wetube.zero.ui.theme.ZeroPalette
 
 private val FEATURES = listOf(
@@ -60,6 +65,7 @@ private val GAPS = listOf(
  */
 @Composable
 fun AboutScreen() {
+    val context = LocalContext.current
     Column(
         Modifier
             .fillMaxSize()
@@ -111,5 +117,35 @@ fun AboutScreen() {
                 SettingRow(title = gap)
             }
         }
+
+        SettingGroup(
+            title = "Credits",
+            // The license and the disclaimer in one line, because this is the
+            // one screen a user scrolls to looking for exactly that.
+            footer = "wetubeZero is free software, and unaffiliated with YouTube or " +
+                "Google — not endorsed by them, and not connected to them.",
+        ) {
+            SettingRow(
+                title = Credits.AUTHOR,
+                subtitle = "Made wetubeZero",
+            )
+            RowDivider()
+            SettingRow(
+                title = "@${Credits.USERNAME}",
+                subtitle = "GitHub — profile, issues and everything else",
+                onClick = { open(context, Credits.PROFILE) },
+            )
+            RowDivider()
+            SettingRow(
+                title = "Source code",
+                subtitle = Credits.REPO,
+                onClick = { open(context, Credits.REPO) },
+            )
+        }
     }
+}
+
+/** Opens one of the credit links in whatever the device uses for the web. */
+private fun open(context: Context, url: String) {
+    runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
 }

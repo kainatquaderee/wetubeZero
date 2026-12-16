@@ -739,6 +739,14 @@
     'html.wz-browse .mobile-topbar-header{display:none !important}',
     'html.wz-browse body{padding-bottom:80px !important}',
 
+    /* One advert we can do without. The Library screen opens on the page header
+       for the signed-in channel, and beside "View channel" YouTube puts a "Get
+       Premium" button — a subscription this app cannot sell, in the place the
+       eye goes first. It goes; the header and the channel button stay. */
+    'html.wz-browse yt-flexible-actions-view-model a[href="/premium"],',
+    'html.wz-browse yt-page-header-view-model a[href="/premium"]',
+    '{display:none !important}',
+
     /* SHORTS — the page's own vertical player, edge to edge.
        A short is not a video on this screen: it has its own player, its own
        action rail and its own gestures, and re-hosting it in WATCH would show

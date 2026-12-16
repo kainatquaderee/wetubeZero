@@ -1378,7 +1378,7 @@ PAGES["ui_AboutScreen"] = [
     page(
         "AboutScreen — the claims, checked off",
         meta="ui/AboutScreen.kt — the feature list is the point of the screen",
-        h=900,
+        h=1250,
         nodes=[
             node("s", "start", "AboutScreen()", 40, 40, w=220),
             node(
@@ -1431,7 +1431,21 @@ PAGES["ui_AboutScreen"] = [
                 w=430,
                 h=190,
             ),
-            node("e", "end", "Scrolled, static", 40, 960, w=220),
+            node(
+                "g4",
+                "group",
+                "Credits (rendered from Credits.kt)\n"
+                "AUTHOR — made wetubeZero\n"
+                "@USERNAME — GitHub profile, opens in the browser\n"
+                "REPO — the source, opens in the browser\n"
+                "footer: free software, unaffiliated with YouTube\n"
+                "or Google, not endorsed by them",
+                40,
+                960,
+                w=430,
+                h=170,
+            ),
+            node("e", "end", "Scrolled, static", 40, 1190, w=220),
             node(
                 "n1",
                 "note",
@@ -1442,6 +1456,20 @@ PAGES["ui_AboutScreen"] = [
                 300,
                 w=360,
                 h=130,
+            ),
+            node(
+                "n3",
+                "note",
+                "Credits.AUTHOR / USERNAME / PROFILE / REPO are\n"
+                "constants rendered from .SECRETS.env into\n"
+                "core/Credits.kt at build time — the names are\n"
+                "committed, the .SECRETS.env file is not.\n"
+                "Two of the three rows are links: SettingRow's\n"
+                "onClick fires ACTION_VIEW in a runCatching.",
+                540,
+                660,
+                w=380,
+                h=170,
             ),
             node(
                 "n2",
@@ -1461,7 +1489,8 @@ PAGES["ui_AboutScreen"] = [
             edge("p1", "g1"),
             edge("g1", "g2"),
             edge("g2", "g3"),
-            edge("g3", "e"),
+            edge("g3", "g4"),
+            edge("g4", "e"),
         ],
     ),
 ]
@@ -2281,6 +2310,74 @@ PAGES["ui_PlayerSheet"] = [
             edge("g2", "g3"),
             edge("g3", "g4"),
             edge("g4", "e"),
+        ],
+    ),
+]
+
+# ------------------------------------------------------- first run + disclaim
+
+PAGES["ui_App"] += [
+    page(
+        "FirstRunNotice — what this is, before what it shows",
+        meta="ui/App.kt — an opaque layer over the shell, gated on app.disclaimerAccepted",
+        h=900,
+        nodes=[
+            node("s", "start", "ZeroRoot — the root Box", 40, 40, w=300),
+            node(
+                "p1",
+                "proc",
+                "the shell, drawn first:\n"
+                "ChromeBar · the one AndroidView\n"
+                "player sheets · mini player",
+                40,
+                170,
+                w=380,
+                h=110,
+            ),
+            node("d1", "dec", "!app.disclaimerAccepted ?", 55, 330, w=340, h=110),
+            node("e1", "end", "Home, as usual", 520, 300, w=300),
+            node(
+                "p2",
+                "proc",
+                "FirstRunNotice(onAccept)\n"
+                "opaque full-screen Column over the shell\n"
+                "the WebView keeps loading behind it",
+                520,
+                450,
+                w=380,
+                h=120,
+            ),
+            node(
+                "e2",
+                "end",
+                "I understand ->\nsettings.update { it.copy(disclaimerAccepted = true) }\n"
+                "prefs keeps the fact; shown once per install",
+                520,
+                630,
+                w=420,
+                h=110,
+            ),
+            node(
+                "n1",
+                "note",
+                "Drawn OVER the tree, never instead of it: replacing\n"
+                "the tree would drop the single AndroidView, detach\n"
+                "the WebView and kill playback.\n\n"
+                "The flag survives as a fact about the installation,\n"
+                "so a data wipe or \"Reset everything\" brings the\n"
+                "notice back on purpose.",
+                980,
+                330,
+                w=400,
+                h=200,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "e1", "YES — accepted"),
+            edge("d1", "p2", "NO — fresh install"),
+            edge("p2", "e2"),
         ],
     ),
 ]

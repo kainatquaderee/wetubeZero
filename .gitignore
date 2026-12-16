@@ -10,3 +10,5 @@ keystore/
 captures/
 .externalNativeBuild/
 .cxx/
+.SECRETS.env
+.kateai/

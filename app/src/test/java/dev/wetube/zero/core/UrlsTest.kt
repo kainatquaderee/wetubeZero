@@ -81,6 +81,30 @@ class UrlsTest {
     }
 
     @Test
+    fun `reads the search a results page is answering`() {
+        assertEquals("pup", searchQueryOf("https://m.youtube.com/results?search_query=pup"))
+        assertEquals("a b", searchQueryOf("https://m.youtube.com/results?search_query=a+b"))
+        assertEquals("a b", searchQueryOf("https://m.youtube.com/results?search_query=a%20b"))
+        // The query is not always the only parameter.
+        assertEquals("pup", searchQueryOf("https://m.youtube.com/results?sp=EgIQAQ%253D%253D&search_query=pup"))
+    }
+
+    @Test
+    fun `only a results page has a search`() {
+        assertNull(searchQueryOf(null))
+        assertNull(searchQueryOf(""))
+        assertNull(searchQueryOf("https://m.youtube.com/"))
+        assertNull(searchQueryOf("https://m.youtube.com/watch?v=dQw4w9WgXcQ"))
+        assertNull(searchQueryOf("https://m.youtube.com/feed/subscriptions"))
+        // A results page with nothing asked.
+        assertNull(searchQueryOf("https://m.youtube.com/results"))
+        assertNull(searchQueryOf("https://m.youtube.com/results?search_query="))
+        assertNull(searchQueryOf("https://m.youtube.com/results?search_query=%20"))
+        // Suffix host check, as everywhere else: a lookalike is not YouTube.
+        assertNull(searchQueryOf("https://youtube.com.example/results?search_query=pup"))
+    }
+
+    @Test
     fun `only unknown schemes leave the app`() {
         assertFalse(isExternalUrl("https://m.youtube.com/watch?v=x"))
         assertFalse(isExternalUrl("about:blank"))
