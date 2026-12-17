@@ -1,75 +1,8 @@
-"""net/ — the request blocker, SponsorBlock and Return YouTube Dislike."""
+"""net/ — SponsorBlock, Return YouTube Dislike and stream resolving."""
 
 from gen import edge, node, page
 
 PAGES = {}
-
-PAGES["net_AdBlocker"] = [
-    page(
-        "AdBlocker.shouldInterceptRequest(view, request)",
-        meta="net/AdBlocker.kt — called on a background thread for every request the page makes",
-        h=1050,
-        nodes=[
-            node("s", "start", "shouldInterceptRequest(view, req)", 40, 40, w=330),
-            node("d1", "dec", "settings.adBlockEnabled ?", 55, 160, w=280, h=110),
-            node("e1", "end", "Return null\n(let the network run)", 470, 170, w=280),
-            node(
-                "p1",
-                "proc",
-                "host = req.url.host\nlookup host and its parent domains in the\n"
-                "loaded Set<String> from assets/adblock_hosts.txt",
-                40,
-                330,
-                w=400,
-                h=100,
-            ),
-            node("d2", "dec", "host blocked ?", 55, 480, w=250, h=110),
-            node(
-                "p2",
-                "proc",
-                "return WebResourceResponse(\n  \"text/plain\", \"utf-8\", 200,\n  \"OK\", headers, emptyStream())\n// an empty 200, never null",
-                470,
-                470,
-                w=390,
-                h=120,
-            ),
-            node(
-                "d3",
-                "dec",
-                "url matches /pagead/, /ptracking,\n"
-                "/api/stats/ads, /get_midroll_info ?",
-                55,
-                660,
-                w=360,
-                h=120,
-            ),
-            node("p3", "proc", "same empty 200", 470, 690, w=280, h=60),
-            node("e2", "end", "Return null (let it load)", 470, 830, w=300),
-            node(
-                "n1",
-                "note",
-                "Returning an empty 200 is what makes the\n"
-                "page see a resolved-but-empty ad call and\n"
-                "move on. Returning null means 'WebView,\n"
-                "do the real request', which is the opposite.",
-                900,
-                160,
-                w=340,
-                h=130,
-            ),
-        ],
-        edges=[
-            edge("s", "d1"),
-            edge("d1", "e1", "NO"),
-            edge("d1", "p1", "YES"),
-            edge("p1", "d2"),
-            edge("d2", "p2", "YES"),
-            edge("d2", "d3", "NO"),
-            edge("d3", "p3", "YES"),
-            edge("d3", "e2", "NO"),
-        ],
-    ),
-]
 
 PAGES["net_SponsorBlock"] = [
     page(

@@ -1,30 +1,26 @@
 package dev.wetube.zero.web
 
-import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
-import android.content.pm.ApplicationInfo
-import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Base64
 import android.util.Log
+import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceError
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebSettings
-import android.webkit.WebView
-import android.webkit.WebViewClient
-import androidx.webkit.WebViewCompat
-import androidx.webkit.WebViewFeature
 import dev.wetube.zero.core.isExternalUrl
+import org.mozilla.geckoview.AllowOrDeny
+import org.mozilla.geckoview.ContentBlocking
+import org.mozilla.geckoview.GeckoResult
+import org.mozilla.geckoview.GeckoRuntime
+import org.mozilla.geckoview.GeckoSession
+import org.mozilla.geckoview.GeckoSessionSettings
+import org.mozilla.geckoview.GeckoView
+import org.mozilla.geckoview.WebRequestError
 import dev.wetube.zero.core.watchUrl
 import dev.wetube.zero.data.DownloadKind
 import dev.wetube.zero.data.DownloadManager
@@ -205,7 +201,7 @@ sealed interface PageEvent {
     data class Kind(val kind: String) : PageEvent
     /**
      * The document is Google's, not YouTube's — a sign-in page or the account
-     * chooser, both loaded in this same WebView on purpose.
+     * chooser, both loaded in this same session on purpose.
      *
      * The host needs the distinction to tell a chooser that bounced straight
      * back to YouTube (there was nothing left to choose) from a real return
@@ -224,7 +220,7 @@ sealed interface PageEvent {
 }
 
 /**
- * The engine: one real Chromium WebView rendering the real YouTube web app.
+ * The engine: one real GeckoView rendering the real YouTube web app.
  *
  * This is the whole reason wetubeZero exists. YouTube's own JavaScript mints the
  * PO tokens that make `videoplayback` answer with real bytes; the native player
@@ -235,11 +231,9 @@ sealed interface PageEvent {
  * re-parents and resizes it, and the playback service keeps it alive off-screen.
  * Rotation therefore cannot interrupt playback.
  */
-@SuppressLint("SetJavaScriptEnabled")
 class WebEngine(
     private val context: Context,
     private val settings: SettingsStore,
-    private val adBlocker: AdBlocker,
     private val sponsorBlock: SponsorBlock,
     private val dislike: ReturnYouTubeDislike,
     private val streams: StreamResolver,
@@ -257,7 +251,7 @@ class WebEngine(
     val mode: StateFlow<PageMode> = _mode.asStateFlow()
 
     /**
-     * The address the WebView is on, taken down as it changes.
+     * The address the page is on, taken down as it changes.
      *
      * The host's chrome is a frame around pages it did not draw, so it cannot
      * ask the page what it is: the search screen has to know that it is a search
@@ -271,7 +265,7 @@ class WebEngine(
      * Guest mode: the page is being loaded as a stranger.
      *
      * Held here rather than in the shell because the thing it describes — a
-     * WebView not sending its cookies — outlives any Composition: a rotation
+     * session not sending its cookies — outlives any Composition: a rotation
      * rebuilds the shell, and a shell that kept its own copy of this would say
      * "signed in" over a page that is not.
      */
@@ -309,11 +303,15 @@ class WebEngine(
     private val _events = MutableSharedFlow<PageEvent>(extraBufferCapacity = 32)
     val events: SharedFlow<PageEvent> = _events
 
-    /** Set by the Activity so a YouTube fullscreen request can hand over a view. */
-    var fullscreenHost: ((View?, WebChromeClient.CustomViewCallback?) -> Unit)? = null
-
-    private val script: String by lazy { readAsset(SCRIPT) }
-    private val documentStartSupported = WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+    /**
+     * Where the session is, as its own navigation events report it.
+     *
+     * GeckoView has no `canGoBack()` getter; the answer arrives in
+     * [NavigationDelegate.onCanGoBack] and would be stale if it were guessed
+     * from the address. The shell drives the back button from this.
+     */
+    @Volatile
+    private var backAvailable = false
 
     private var ready = false
     private var lastVideoId = ""
@@ -354,6 +352,17 @@ class WebEngine(
     private val pending = ArrayDeque<Pair<String, String>>()
 
     /**
+     * Commands whose answer the host is waiting on, by id.
+     *
+     * Only a rectangle is ever waited for (`target`, `player`), so the page's
+     * reply is a string. A reply that never comes is dropped after
+     * [REPLY_TIMEOUT_MS] and the caller runs its fallback, which is why this is
+     * a map of continuations rather than a suspending call.
+     */
+    private val replies = HashMap<Int, (String) -> Unit>()
+    private var nextRequestId = 1
+
+    /**
      * The page's answer to a `recordPull`. One reply per pull, so the channel
      * doubles as the recorder's back-pressure.
      */
@@ -366,7 +375,7 @@ class WebEngine(
     private var recJob: Job? = null
 
     /**
-     * Set while no Activity is showing the WebView.
+     * Set while no Activity is showing the page.
      *
      * The page keeps the clock in that state — it is not paused, and it is only
      * a gesture away from starting playback, which is what [requestPlay] gives
@@ -395,7 +404,7 @@ class WebEngine(
     /**
      * A background play request the page is being given first refusal on.
      *
-     * The touch trick is not a foreground-only trick: the WebView is alive with
+     * The touch trick is not a foreground-only trick: the engine is alive with
      * the host stopped, so a touch dispatched through it still grants the page
      * activation. This generation invalidates the delayed fallback when a newer
      * request (or a pause) arrives. See [requestPlay].
@@ -443,9 +452,22 @@ class WebEngine(
     }
     private var ticking = false
 
-    val view: WebView = createView()
+    /** The one Gecko session the app ever draws. Built with the view, never replaced. */
+    private lateinit var session: GeckoSession
+
+    val view: GeckoView = createView()
 
     init {
+        // Every message the page sends arrives here, already on the main
+        // thread (the bridge posts it there). One engine, one listener.
+        Bridge.onMessage = { o -> main.post { handle(o) } }
+        // The port opens after the runtime has loaded the extension, which is
+        // after this object is built: everything sent before that is refused.
+        // Nothing is lost — [dispatch] queues until `ready` — but the guest
+        // rule and the first settings push must not wait for a page.
+        Bridge.onPortOpen = { main.post { applyCookiePolicy(); pushSettings() } }
+        // A restart while in guest must not quietly sign the user back in.
+        applyCookiePolicy()
         // Re-push the page-visible settings whenever any of them change.
         scope.launch {
             settings.state.collect { pushSettings() }
@@ -463,60 +485,48 @@ class WebEngine(
 
     // ------------------------------------------------------------------ setup
 
-    private fun createView(): WebView {
-        val debuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-        WebView.setWebContentsDebuggingEnabled(debuggable)
-
-        val web = WebView(context)
-        web.layoutParams = ViewGroup.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT,
-            ViewGroup.LayoutParams.MATCH_PARENT,
-        )
-        web.setBackgroundColor(BACKGROUND)
-
-        web.settings.apply {
-            javaScriptEnabled = true
-            domStorageEnabled = true
-            databaseEnabled = true
-            loadsImagesAutomatically = true
-            useWideViewPort = true
-            loadWithOverviewMode = true
-            // Autoplay without a tap is mandatory: the user never taps a <video>,
-            // they tap our own play button.
-            mediaPlaybackRequiresUserGesture = false
-            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-            cacheMode = WebSettings.LOAD_DEFAULT
-            setSupportMultipleWindows(false)
-            javaScriptCanOpenWindowsAutomatically = false
-            userAgentString = MOBILE_UA
-        }
-
-        applyCookiePolicy(web)
-
-        web.addJavascriptInterface(WebBridge(this), WebBridge.NAME)
-        web.webViewClient = ZeroClient()
-        web.webChromeClient = ZeroChrome()
-
-        if (documentStartSupported) {
-            // The only hook that beats YouTube's own early checks: the visibility
-            // spoof and the feature state are already installed when the player
-            // boots, so background playback survives without an account.
-            WebViewCompat.addDocumentStartJavaScript(web, script, setOf("*"))
-        }
-        return web
-    }
-
-    private fun readAsset(name: String): String =
-        runCatching { context.assets.open(name).bufferedReader().use { it.readText() } }
-            .getOrElse {
-                Log.e(TAG, "missing asset $name", it)
-                ""
+    private fun createView(): GeckoView {
+        val sessionSettings = GeckoSessionSettings.Builder()
+            // The page is YouTube's phone app: the same UA Chrome in mobile mode
+            // sends. A desktop UA would ask for markup this shell cannot frame.
+            .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
+            .userAgentOverride(MOBILE_UA)
+            .build()
+        session = GeckoSession(sessionSettings).apply {
+            contentDelegate = PageContent()
+            progressDelegate = PageProgress()
+            navigationDelegate = PageNavigation()
+            permissionDelegate = PagePermission()
+            // Opened against the process's one runtime. Opening a session is not
+            // the same as showing it; the view below attaches it.
+            val runtime = Bridge.runtime
+            if (runtime != null) {
+                open(runtime)
+            } else {
+                // Nothing can load without it, and it is built in
+                // Application.onCreate before this engine exists. This only
+                // fires if the engine failed to start, and it is logged rather
+                // than swallowed.
+                Log.e(TAG, "GeckoRuntime missing: the page cannot load")
             }
+        }
+        return GeckoView(context).apply {
+            layoutParams = ViewGroup.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT,
+            )
+            setBackgroundColor(BACKGROUND)
+            // The only screen the user watches video on, and the one place the
+            // app must not dim the picture.
+            keepScreenOn = true
+            setSession(this@WebEngine.session)
+        }
+    }
 
     // -------------------------------------------------------------- host side
 
     fun load(url: String) {
-        main.post { view.loadUrl(url) }
+        main.post { session.loadUri(url) }
     }
 
     /**
@@ -525,7 +535,7 @@ class WebEngine(
      * A video the user picked inside the page carries its own gesture, and
      * YouTube starts it. A video we open — a link from another app, a row of the
      * native rail — is a plain `loadUrl`, which carries nothing, so the page is
-     * left sitting on a poster with Chrome refusing the play. The request is
+     * left sitting on a poster with the engine refusing the play. The request is
      * remembered here and served as soon as the page reports the video, through
      * the same touch-gated [requestPlay] every other press uses.
      *
@@ -556,48 +566,52 @@ class WebEngine(
         return true
     }
 
+    /**
+     * Whether there is an earlier page the back button may return to.
+     *
+     * GeckoView tracks this for us: [PageNavigation.onCanGoBack] is the only
+     * honest answer, and the view has no getter of its own.
+     */
+    fun canGoBack(): Boolean = backAvailable
+
     fun goHome() {
         setMode(PageMode.BROWSE)
-        main.post { view.loadUrl(dev.wetube.zero.core.HOME_URL) }
+        main.post { session.loadUri(dev.wetube.zero.core.HOME_URL) }
     }
 
     /**
-     * Incognito, as an Android WebView can have it: a closed door, not a second
-     * room.
+     * Incognito, as GeckoView can have it: a closed door, not a second room.
      *
-     * A WebView has no jar of its own to hide in — `CookieManager` is the
-     * application's, and every instance reads the same one — so what guest mode
-     * turns off is the *sending* of it. `setAcceptCookie(false)` stops each
-     * request carrying the cookies the jar holds and stops new ones being taken
-     * in, so YouTube answers as it does for a stranger and the visit leaves
-     * nothing behind. The jar itself is not touched by any of this: `true` sends
-     * exactly the cookies it always held, so the account comes back the instant
-     * the door opens, and nothing here can cost the user their session. That is
-     * the whole reason it is a switch and not a wipe.
+     * There is a private profile to load a second session in, but this app draws
+     * exactly one session and guest mode must not throw it away — the switch is a
+     * cookie rule instead. `ACCEPT_NONE` stops every request carrying the
+     * cookies the profile holds and stops new ones being taken in, so YouTube
+     * answers as it does for a stranger and the visit leaves nothing behind. The
+     * profile itself is untouched: `ACCEPT_ALL` sends exactly the cookies it
+     * always held, so the account comes back the instant the door opens, and
+     * nothing here can cost the user their session. That is the whole reason it
+     * is a switch and not a wipe.
      *
      * No navigation: the shell decides where guest mode lands. The choice is
-     * remembered, because the cookie policy it describes outlives this process:
-     * a restart while in guest must not quietly sign the user back in.
+     * remembered, because the cookie rule it describes outlives this process: a
+     * restart while in guest must not quietly sign the user back in.
      */
     fun setGuest(guest: Boolean) {
         if (_guest.value == guest) return
         _guest.value = guest
         settings.update { it.copy(guest = guest) }
-        applyCookiePolicy(view)
+        applyCookiePolicy()
     }
 
-    /**
-     * The one place the two halves of guest mode are set together: the
-     * application-wide switch, and this WebView's own third-party rule. Split
-     * across two call sites they could disagree, and a guest session carrying
-     * DoubleClick's cookies is not what was promised.
-     */
-    private fun applyCookiePolicy(web: WebView) {
-        val accept = !_guest.value
-        CookieManager.getInstance().apply {
-            setAcceptCookie(accept)
-            setAcceptThirdPartyCookies(web, accept)
+    /** The one place the guest switch becomes a cookie rule. */
+    private fun applyCookiePolicy() {
+        val behavior = if (_guest.value) {
+            ContentBlocking.CookieBehavior.ACCEPT_NONE
+        } else {
+            ContentBlocking.CookieBehavior.ACCEPT_ALL
         }
+        runCatching { Bridge.runtime?.settings?.contentBlocking?.setCookieBehavior(behavior) }
+            .onFailure { Log.w(TAG, "guest cookie rule", it) }
     }
 
     fun setMode(mode: PageMode) {
@@ -623,8 +637,10 @@ class WebEngine(
 
     fun onHostStarted() {
         hostStopped = false
-        view.onResume()
-        view.resumeTimers()
+        // The session was never deactivated unless playback was deliberately
+        // stopped, but focus is what makes the page accept input again.
+        session.setActive(true)
+        session.setFocused(true)
         cmd("bgAudio", "false")
         // The window is visible again, which is the only state in which the page
         // is allowed to start playback — but not for a frame or two yet.
@@ -635,21 +651,22 @@ class WebEngine(
      * The one line that decides whether background audio works.
      *
      * YouTube pauses non-Premium playback when it thinks the tab is hidden, and
-     * WebView pauses its timers when the host is stopped. Neither is allowed
-     * while something is playing.
+     * a Gecko session that is deactivated stops running the page altogether.
+     * Neither is allowed while something is playing; the page's visibility is
+     * spoofed by the extension, and the session stays active here.
      */
     fun onHostStopped() {
         hostStopped = true
+        session.setFocused(false)
         val s = settings.current
         if (s.backgroundPlayback && _player.value.playing) {
             PlaybackService.start(context)
-            view.resumeTimers()
+            session.setActive(true)
             // The picture is worth nothing in the background; the sound is.
             cmd("bgAudio", s.audioOnlyInBackground.toString())
         } else {
-            view.onPause()
+            session.setActive(false)
         }
-        CookieManager.getInstance().flush()
     }
 
     fun onHostDestroyed() {
@@ -663,8 +680,8 @@ class WebEngine(
      * a headset button, the lock screen, a car.
      *
      * In front of the user this is the ordinary page command, and the touch gate
-     * in [cmd] supplies the gesture Chrome wants. Off-screen the page is asked
-     * first too: the WebView is alive while the host is stopped, so a touch
+     * in [cmd] supplies the gesture the engine wants. Off-screen the page is asked
+     * first too: the engine is alive while the host is stopped, so a touch
      * dispatched through it still grants activation and YouTube's own player
      * starts the track. The native fallback only picks up the silence — the CDN
      * throttles those URLs to a fraction of a track, so it is the worse of the
@@ -888,7 +905,7 @@ class WebEngine(
     // -------------------------------------------------------------- commands
 
     fun cmd(name: String, argJson: String = "null") {
-        // Chrome will not let the page start playback on its own: the document
+        // The engine will not let the page start playback on its own: the document
         // has to have felt a real touch first, and every control the user taps
         // is ours, not the page's. So a press on play arrives taped to that
         // touch — and it has to be taped *behind* it, because the activation a
@@ -907,24 +924,63 @@ class WebEngine(
         main.post { dispatch(name, argJson) }
     }
 
-    /** Sends one page command, or queues it until the page is ready. */
     /** [cmd] with a plain-text argument, quoted for the page. */
     fun cmdText(name: String, arg: String) = cmd(name, quote(arg))
 
+    /** Sends one page command, or queues it until the page is ready. */
     private fun dispatch(name: String, argJson: String) {
         if (!ready) {
             if (pending.size < MAX_PENDING) pending.addLast(name to argJson)
             return
         }
-        send(jsCall(name, argJson), null)
+        send(name, argJson)
     }
 
     /**
-     * A real touch, through the WebView, onto the middle of the page's player,
+     * One command down the native channel.
+     *
+     * The argument travels as a raw JSON string (`argJson`) rather than as a
+     * parsed value: everything the host sends is already serialised, and keeping
+     * it a string means the page parses exactly what was written — an object or
+     * `null`, decided by the caller.
+     *
+     * Returns false when the channel is not open yet, which is the
+     * document-start window. Nothing is lost: [ready] gates the queue, and the
+     * extension's own background holds anything sent before the page links.
+     */
+    private fun send(name: String, argJson: String): Boolean =
+        Bridge.send(JSONObject().put("cmd", name).put("argJson", argJson))
+
+    /**
+     * The same command, but one the host needs an answer from.
+     *
+     * Only two exist: `target` and `player`, both of which name a rectangle the
+     * host must touch. The page replies with `{type:'reply', id, result}` and
+     * [handle] resolves it here. A page that never answers gets one retry's worth
+     * of patience and then an empty result, so the caller's fallback always runs.
+     */
+    private fun request(name: String, argJson: String, onResult: (String) -> Unit) {
+        val id = nextRequestId++
+        replies[id] = onResult
+        if (!Bridge.send(JSONObject().put("id", id).put("cmd", name).put("argJson", argJson))) {
+            // No channel: answer at once rather than wait out the timeout.
+            replies.remove(id)
+            main.post { onResult("") }
+            return
+        }
+        main.postDelayed({
+            val waiting = replies.remove(id) ?: return@postDelayed
+            Log.d(TAG, "no reply to $name")
+            waiting("")
+        }, REPLY_TIMEOUT_MS)
+    }
+
+    /**
+     * A real touch, through the engine, onto the middle of the page's player,
      * then [after] once the page has felt it.
      *
      * `view.dispatchTouchEvent` is the same path a finger takes, which is what
-     * makes Chrome count it as a gesture — a synthetic click from JavaScript is
+     * makes the engine count it as a gesture — a synthetic click from JavaScript is
      * not. [after] runs whether or not the rect could be read, so a command can
      * never be silently dropped.
      *
@@ -936,18 +992,14 @@ class WebEngine(
      * instead of racing it.
      */
     private fun touchPlayer(after: () -> Unit) {
-        // The guard is armed in the same evaluation that reads the rect, so it
-        // is already true by the time the tap lands. It is what keeps the tap
-        // from being read as "expand the mini player" when the player happens
-        // to be the small box.
-        val js = "(function(){try{window.__wz.state.tapGuardUntil=Date.now()+$TAP_GUARD_MS;}catch(_){}" +
-            "var p=document.getElementById('movie_player')||document.querySelector('video');" +
-            "if(!p)return null;var r=p.getBoundingClientRect();if(!r.width||!r.height)return null;" +
-            "return Math.round(r.left+r.width/2)+','+Math.round(r.top+r.height/2)+','+window.innerWidth})()"
-        send(js) { raw ->
+        // The guard is armed by the page in the same command that reads the
+        // rect, so it is already true by the time the tap lands. It is what
+        // keeps the tap from being read as "expand the mini player" when the
+        // player happens to be the small box.
+        request("player", "null") { raw ->
             if (!tapCss(raw.trim('"', ' '))) {
                 after()
-                return@send
+                return@request
             }
             // The page's own tap handler runs after its touch ends, so the
             // command waits it out rather than trading toggles with it.
@@ -1004,7 +1056,7 @@ class WebEngine(
     }
 
     /**
-     * A real touch, through the WebView, onto one of the page's own controls.
+     * A real touch, through the engine, onto one of the page's own controls.
      *
      * A JavaScript `.click()` carries no user gesture, so YouTube's handlers
      * refuse it: a trusted tap on the subscribe pill opens YouTube's own sheet,
@@ -1021,8 +1073,14 @@ class WebEngine(
 
     private fun tapQuery(name: String, argJson: String) {
         main.post {
-            val js = "String((window.__wz&&window.__wz.cmd(${payload(name, argJson)}))||'')"
-            send(js) { raw -> tapCss(raw.trim('"', ' ')) }
+            request(name, argJson) { raw ->
+                val rect = raw.trim('"', ' ')
+                // The one thing that cannot be seen from here: whether the page
+                // found the control at all. A page that answers with nothing has
+                // no rectangle to aim at, and no touch is sent.
+                val touched = tapCss(rect)
+                Log.d(TAG, "tap $argJson -> '$rect' ${if (touched) "touched" else "missed"}")
+            }
         }
     }
 
@@ -1035,21 +1093,13 @@ class WebEngine(
         return tapAt(x, y, cssWidth)
     }
 
-    private fun send(js: String, onResult: ((String) -> Unit)?) {
-        val view = this.view
-        if (onResult == null) {
-            view.evaluateJavascript(js, null)
-        } else {
-            view.evaluateJavascript(js) { raw -> main.post { onResult(raw) } }
-        }
-    }
-
-    private fun jsCall(name: String, argJson: String) = "window.__wz && window.__wz.cmd(${payload(name, argJson)})"
-
-    private fun payload(name: String, argJson: String) =
-        "{\"cmd\":${quote(name)},\"arg\":$argJson}"
-
     private fun pushSettings() {
+        // The ad blocker lives in the extension's background script now, so the
+        // switch is a control message it intercepts instead of a page command.
+        // `ctl` is the marker: `bg.js` never relays it onward.
+        Bridge.send(
+            JSONObject().put("ctl", "adblock").put("enabled", settings.current.adBlockEnabled),
+        )
         cmd("settings", settingsJson())
     }
 
@@ -1078,12 +1128,6 @@ class WebEngine(
     }
 
     // ------------------------------------------------------- page -> host bus
-
-    /** Called by [WebBridge] on a WebView-owned background thread. */
-    fun onPageMessage(json: String) {
-        val o = runCatching { JSONObject(json) }.getOrNull() ?: return
-        main.post { handle(o) }
-    }
 
     private fun handle(o: JSONObject) {
         // Only the top frame is the app; the script says so on every message.
@@ -1133,6 +1177,15 @@ class WebEngine(
                 Log.d(TAG, message)
                 _events.tryEmit(PageEvent.Logged(message))
             }
+            // The extension's block counter, coalesced on its side into one
+            // message every half second. See `countBlocked` in `bg.js`.
+            "blocked" -> _blocked.value += o.optInt("n")
+            // The answer to a `request`: the only messages the host waits on.
+            "reply" -> {
+                val id = o.optInt("id", -1)
+                val waiting = replies.remove(id) ?: return
+                waiting(o.optString("result"))
+            }
             else -> Unit
         }
     }
@@ -1157,7 +1210,6 @@ class WebEngine(
 
     private fun onReady() {
         ready = true
-        allowAutoplay()
         // A fresh document has had no stall dealt with yet.
         stallShortId = ""
         stallTappedAt = 0L
@@ -1176,7 +1228,7 @@ class WebEngine(
         pushSettings()
         while (pending.isNotEmpty()) {
             val (name, arg) = pending.removeFirst()
-            send(jsCall(name, arg), null)
+            send(name, arg)
         }
         _events.tryEmit(PageEvent.Ready)
     }
@@ -1249,7 +1301,7 @@ class WebEngine(
      * The page reports the shape it cannot fix (see `playbackStalled` in the
      * page half) — a watch page whose player is unstarted, or one showing
      * YouTube's own error card. Left alone it stays that way, and the reason is
-     * not the stream: Chrome will not let a document start playback until it has
+     * not the stream: the engine will not let a document start playback until it has
      * felt a real user gesture, and the *replacement* document a retry builds
      * has felt nothing. YouTube's own "Refresh or try again later" is therefore
      * a button that cannot work, and the reloads this app used to answer a
@@ -1707,92 +1759,111 @@ class WebEngine(
         }
     }
 
+    // -------------------------------------------------------------- delegates
+
     /**
-     * Asks the WebView to relax its autoplay policy, and re-applies it on every
-     * navigation because the view is built before a renderer exists.
+     * The engine's own lifecycle, surfaced.
      *
-     * This is a belt on top of the braces, not the mechanism: the provider on
-     * the test device reads the setting back as `false` and still enforces
-     * `kUserGestureRequired`. A scripted `play()` therefore needs a real touch
-     * in the page's recent past, which is what [touchPlayer] exists to give it.
-     * Where a provider *does* honour the flag, this saves that round-trip.
+     * A Gecko content process can die on its own — the OS kills it, or it
+     * crashes — and the view is left showing nothing. There is no recovery a
+     * delegate can perform, so this records it, which is the difference between a
+     * black screen and a diagnosable one.
      */
-    private fun allowAutoplay() {
-        runCatching { view.settings.mediaPlaybackRequiresUserGesture = false }
-    }
-
-    // ------------------------------------------------------------- web client
-
-    private inner class ZeroClient : WebViewClient() {
-
-        override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
-            val url = request.url.toString()
-            if (!settings.current.adBlockEnabled) return null
-            if (!adBlocker.shouldBlock(url)) return null
-            _blocked.value += 1
-            // The caller's own origin, so a credentialed cross-origin request
-            // can read the empty answer instead of failing CORS. See
-            // [AdBlocker.blockedResponse].
-            val origin = request.requestHeaders.entries
-                .firstOrNull { it.key.equals("Origin", ignoreCase = true) }
-                ?.value
-                ?.takeIf { it.isNotBlank() }
-            return adBlocker.blockedResponse(origin)
+    private inner class PageContent : GeckoSession.ContentDelegate {
+        override fun onCrash(session: GeckoSession) {
+            Log.e(TAG, "content process crashed")
         }
 
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val url = request.url.toString()
-            if (isExternalUrl(url)) {
-                openExternally(url)
-                return true
-            }
-            return false
+        override fun onKill(session: GeckoSession) {
+            Log.e(TAG, "content process was killed")
+        }
+    }
+
+    /**
+     * Where the page is, and where it may go.
+     *
+     * [onLocationChange] is the only navigation news that also covers
+     * `history.pushState`, which YouTube's phone app uses for every in-page
+     * search — a shell that learned the address from page loads alone would keep
+     * saying "Home" after a search.
+     */
+    private inner class PageNavigation : GeckoSession.NavigationDelegate {
+
+        override fun onLocationChange(
+            session: GeckoSession,
+            url: String?,
+            perms: MutableList<GeckoSession.PermissionDelegate.ContentPermission>,
+            hasUserGesture: Boolean,
+        ) {
+            _url.value = url.orEmpty()
+        }
+
+        override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
+            backAvailable = canGoBack
         }
 
         /**
-         * Every address the page lands on, including the ones that never load a
-         * document.
+         * A link out of YouTube leaves the app rather than the page.
          *
-         * YouTube's phone web app talks to itself over `history.pushState`, so a
-         * navigation is not always a page load. This callback sees both, which is
-         * why the shell learns where it is here as well as in `onPageStarted` —
-         * a search done in place must not leave the header saying "Home".
+         * The page's own navigations are allowed; anything [isExternalUrl]
+         * recognises is handed to the system and the load is refused, so the
+         * session keeps playing what it was playing.
          */
-        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            _url.value = url.orEmpty()
-        }
-
-        override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
-            ready = false
-            _url.value = url.orEmpty()
-            allowAutoplay()
-            // Only needed on a WebView too old for document-start scripts.
-            if (!documentStartSupported && script.isNotEmpty()) {
-                view.evaluateJavascript(script, null)
+        override fun onLoadRequest(
+            session: GeckoSession,
+            request: GeckoSession.NavigationDelegate.LoadRequest,
+        ): GeckoResult<AllowOrDeny> {
+            val url = request.uri
+            if (isExternalUrl(url)) {
+                openExternally(url)
+                return GeckoResult.fromValue(AllowOrDeny.DENY)
             }
+            return GeckoResult.fromValue(AllowOrDeny.ALLOW)
         }
 
-        override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
-            if (!request.isForMainFrame) return
+        override fun onLoadError(
+            session: GeckoSession,
+            uri: String?,
+            error: WebRequestError,
+        ): GeckoResult<String>? {
             _player.value = _player.value.copy(
-                loadError = error.description?.toString() ?: "Page failed to load",
+                loadError = error.message?.takeIf { it.isNotBlank() } ?: "Page failed to load",
             )
+            return null
         }
     }
 
-    private inner class ZeroChrome : WebChromeClient() {
-
-        override fun onShowCustomView(view: View, callback: CustomViewCallback) {
-            fullscreenHost?.invoke(view, callback)
+    /**
+     * A fresh document, which is the moment the old one's state is void.
+     *
+     * [ready] is the flag every queued command waits on, so it has to fall here
+     * rather than when the new page answers: a command sent mid-load would land
+     * in a document that is about to be replaced.
+     */
+    private inner class PageProgress : GeckoSession.ProgressDelegate {
+        override fun onPageStart(session: GeckoSession, url: String) {
+            ready = false
+            _url.value = url
         }
+    }
 
-        override fun onHideCustomView() {
-            fullscreenHost?.invoke(null, null)
-        }
-
-        override fun onConsoleMessage(message: android.webkit.ConsoleMessage): Boolean {
-            Log.d(TAG, "js: ${message.message()}")
-            return true
+    /**
+     * Autoplay, without a tap.
+     *
+     * The user never taps a `<video>`; they tap our own play button. Gecko asks
+     * this of the session and the page gets the answer it needs to start a
+     * source Spotify-style. Everything else keeps its own default.
+     */
+    private inner class PagePermission : GeckoSession.PermissionDelegate {
+        override fun onContentPermissionRequest(
+            session: GeckoSession,
+            perm: GeckoSession.PermissionDelegate.ContentPermission,
+        ): GeckoResult<Int> {
+            val allow = perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_AUDIBLE ||
+                perm.permission == GeckoSession.PermissionDelegate.PERMISSION_AUTOPLAY_INAUDIBLE
+            return GeckoResult.fromValue(
+                if (allow) GeckoSession.PermissionDelegate.ContentPermission.VALUE_ALLOW else perm.value,
+            )
         }
     }
 
@@ -1827,9 +1898,17 @@ class WebEngine(
 
     companion object {
         private const val TAG = "wetubeZero"
-        private const val SCRIPT = "wetubezero.js"
         private const val MAX_PENDING = 32
         private const val BACKGROUND = 0xFF0B0B0F.toInt()
+
+        /**
+         * How long a `request` waits for the page's answer.
+         *
+         * The page replies in the same tick it receives the command; this only
+         * covers a document that is being replaced. When it expires the caller's
+         * fallback runs, so a lost reply costs a fallback, never a hang.
+         */
+        private const val REPLY_TIMEOUT_MS = 2_000L
 
         /** How often the fallback's own clock is copied into the notification. */
         private const val TICK_MS = 500L
@@ -1945,9 +2024,9 @@ class WebEngine(
         private const val REFERER = "https://m.youtube.com/"
 
         /**
-         * A plain Chrome-on-Android UA. The default WebView UA contains `; wv`,
-         * which YouTube treats as an unsupported browser and answers with a
-         * degraded page; without it we get the same app real Chrome gets.
+         * A plain Chrome-on-Android UA. YouTube sniffs the browser and answers the
+         * default engine UA with a degraded page; sending the UA real Chrome
+         * sends gets us the app real Chrome gets.
          */
         private const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +

@@ -140,7 +140,7 @@ PAGES["core_Urls"] = [
     ),
     page(
         "isExternalUrl(url: String): Boolean",
-        meta=f"core/Urls.kt — keep http(s) inside the WebView, hand everything else to the OS",
+        meta=f"core/Urls.kt — keep http(s) inside the engine, hand everything else to the OS",
         h=700,
         nodes=[
             node("s", "start", "isExternalUrl(url)", 40, 40),
@@ -169,7 +169,7 @@ PAGES["core_Urls"] = [
                 "n1",
                 "note",
                 "Everything http(s) stays inside the\n"
-                "WebView so the browse session, its\n"
+                "engine so the browse session, its\n"
                 "cookies and its PO tokens are never\n"
                 "handed off to a browser that could\n"
                 "not play them anyway.",

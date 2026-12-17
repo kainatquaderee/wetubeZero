@@ -33,7 +33,7 @@ import dev.wetube.zero.web.PlayerState
 /**
  * A thin now-playing strip for the native screens.
  *
- * Settings, Downloads and About park the WebView offscreen, and the one thing a
+ * Settings, Downloads and About park the engine offscreen, and the one thing a
  * user must never be forced to do is leave a screen to pause what they started.
  * The strip is deliberately not a full player: it hands playback back to the
  * watch screen rather than competing with it.

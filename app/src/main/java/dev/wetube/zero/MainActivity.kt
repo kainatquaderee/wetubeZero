@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
 /**
  * The one Activity.
  *
- * It owns no player and no navigation graph: the WebView belongs to [Zero] and
+ * It owns no player and no navigation graph: the engine belongs to [Zero] and
  * outlives this Activity, so all this class does is hand the engine a URL, keep
  * the screen awake when the user asked for it, and pass deep links inward.
  */
@@ -57,7 +57,6 @@ class MainActivity : ComponentActivity() {
                     settings = Zero.settings,
                     downloads = Zero.downloads,
                     offline = Zero.offline,
-                    adBlocker = Zero.adBlocker,
                     deepLinks = deepLinks,
                 )
             }

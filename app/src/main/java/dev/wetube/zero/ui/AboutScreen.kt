@@ -19,14 +19,16 @@ import dev.wetube.zero.core.Credits
 import dev.wetube.zero.ui.theme.ZeroPalette
 
 private val FEATURES = listOf(
-    "Ad blocking" to "Every request is checked at the WebView against a host list and " +
-        "YouTube's own ad paths, and answered with an empty 200.",
+    "Ad blocking" to "Every request is checked inside the app's own browser extension " +
+        "against a host list and YouTube's own ad paths, and cancelled before it leaves " +
+        "the device.",
     "SponsorBlock" to "Segments for the current video are fetched in Kotlin and handed " +
         "to the page, which skips them itself.",
     "Return YouTube Dislike" to "The count is drawn by our own transport bar, because " +
         "the watch layout hides YouTube's.",
-    "Background playback" to "The page's Page Visibility API is spoofed, the WebView is " +
-        "never paused, and a mediaPlayback foreground service holds the process open.",
+    "Background playback" to "The page's Page Visibility API is spoofed, the browsing " +
+        "session is never paused, and a mediaPlayback foreground service holds the " +
+        "process open.",
     "Audio only" to "The page hides the picture and the host draws its own music screen.",
     "Mini player" to "The page's own player is pinned into a corner with our transport " +
         "strip underneath — the same element that was playing full-screen, so it never " +
@@ -39,7 +41,7 @@ private val FEATURES = listOf(
         "streams cannot be fetched off the device any other way — and the bytes are " +
         "saved as WebM: video with sound, or audio on its own.",
     "Offline playback" to "A saved file plays in a native media3 player, so it works with " +
-        "no network and does not touch the WebView.",
+        "no network and does not touch the browser.",
     "Deep links" to "A tapped YouTube link offers wetubeZero in the chooser — set it " +
         "as the default to skip the chooser — and Share from any app always lands here.",
 )
@@ -48,7 +50,7 @@ private val GAPS = listOf(
     "Casting / DLNA — no remote playback target yet.",
     "Invidious / Piped backends — the phone app's alternate sources are not wired in.",
     "Watch-history and playlist sync — nothing leaves the device.",
-    "Subscription import — you sign in to YouTube inside the WebView instead.",
+    "Subscription import — you sign in to YouTube inside the app's own browser instead.",
     "YouTube serves no downloadable file. A download here is a recording of the video as " +
         "it plays, so it takes as long as the video runs and lands as WebM; YouTube's " +
         "freshly signed stream URLs answer 403 to anything but its own player.",
@@ -87,7 +89,7 @@ fun AboutScreen() {
 
         SettingGroup(
             title = "How it plays",
-            footer = "One WebView, created at process start and never destroyed. Compose " +
+            footer = "One GeckoView, created at process start and never destroyed. Compose " +
                 "only moves and resizes it, so rotating the device, opening Settings or " +
                 "minimising to the floating player cannot interrupt playback.",
         ) {

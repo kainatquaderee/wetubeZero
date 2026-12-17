@@ -1,4 +1,4 @@
-"""web/ — the WebView engine, the bridge, and the injected page script."""
+"""web/ — the GeckoView engine and the native <-> page bridge."""
 
 from gen import edge, node, page
 
@@ -9,70 +9,84 @@ PAGES = {}
 PAGES["web_PageEngine"] = [
     page(
         "WebEngine.init(activity)",
-        meta="web/WebEngine.kt — one WebView for the whole process, created once",
-        h=1260,
+        meta="web/WebEngine.kt — one GeckoView session for the whole process, created once",
+        h=1330,
         nodes=[
             node("s", "start", "WebEngine.init(activity)", 40, 40),
             node(
                 "p1",
                 "proc",
-                "settings: javaScriptEnabled = true\n"
-                "domStorageEnabled = true\n"
-                "mediaPlaybackRequiresUserGesture = false\n"
-                "mixedContentMode = COMPATIBILITY\n"
-                "setSupportMultipleWindows(false)\n"
-                "cacheMode = LOAD_DEFAULT",
+                "sessionSettings:\n"
+                "  USER_AGENT_MODE_MOBILE\n"
+                "  userAgentOverride(MOBILE_UA)\n"
+                "session = GeckoSession(...)\n"
+                "  .open(Bridge.runtime)",
                 40,
                 150,
-                w=360,
-                h=150,
+                w=400,
+                h=130,
             ),
-            node("p2", "proc", 'addJavascriptInterface(WebBridge(), "WeTubeZero")', 40, 340, w=380, h=60),
+            node(
+                "p2",
+                "proc",
+                "contentDelegate = PageContent()\n"
+                "progressDelegate = PageProgress()\n"
+                "navigationDelegate = PageNavigation()\n"
+                "permissionDelegate = PagePermission()\n"
+                "// no evaluateJavascript, no\n// addJavascriptInterface exist here",
+                40,
+                330,
+                w=400,
+                h=140,
+            ),
             node(
                 "p3",
                 "proc",
-                "script = readAsset(SCRIPT)\n"
-                '  // SCRIPT = "wetubezero.js", assets/\n'
-                "WebViewCompat.addDocumentStartJavaScript(\n"
-                '    view, script, setOf("*"))\n'
-                "// runs before any page script",
+                "webExtensionController.ensureBuiltIn(\n"
+                '  "resource://android/assets/\n'
+                '   web_extensions/wetubezero/", id)\n'
+                "// installs the MAIN-world bridge once",
                 40,
-                440,
+                520,
                 w=400,
                 h=130,
             ),
             node(
                 "p4",
                 "proc",
-                "webViewClient = ZeroClient(adBlocker)\nwebChromeClient = ZeroChrome(onFullscreen)",
+                "view = GeckoView(context)\nview.setSession(session)\n// MATCH_PARENT · keepScreenOn",
                 40,
-                610,
+                700,
                 w=380,
-                h=66,
+                h=100,
             ),
             node(
                 "p5",
                 "proc",
-                "CookieManager: setAcceptThirdPartyCookies(true)\nflush() on onStop",
+                "runtime.settings.contentBlocking\n"
+                "  .setCookieBehavior(\n"
+                "    guest ? ACCEPT_NONE : ACCEPT_ALL)",
                 40,
-                710,
-                w=380,
-                h=66,
+                840,
+                w=400,
+                h=100,
             ),
-            node("p6", "proc", "load(startPageUrl(settings))", 40, 810, w=300, h=60),
-            node("e", "end", "Page running", 40, 920, w=200),
+            node("p6", "proc", "load(startPageUrl(settings))", 40, 980, w=300, h=60),
+            node("e", "end", "Page running", 40, 1080, w=200),
             node(
                 "n1",
                 "note",
-                "The document-start hook is the only way to\n"
-                "beat YouTube's own early checks: it runs\n"
-                "before the first page script, so the\n"
-                "visibility spoof and the settings are\n"
-                "already installed when the player boots.",
+                "A bundled WebExtension in the MAIN world is\n"
+                "what replaces the old document-start hook:\n"
+                "its content script runs at document_start,\n"
+                "so the visibility spoof and the settings\n"
+                "are already installed when the player boots\n"
+                "— and the engine has no JS-injection API\n"
+                "of its own to do it any other way.",
                 540,
                 150,
-                w=340,
-                h=140,
+                w=380,
+                h=160,
             ),
             node(
                 "n2",
@@ -98,86 +112,137 @@ PAGES["web_PageEngine"] = [
         ],
     ),
     page(
-        "WebEngine.command(name, argJson)",
+        "WebEngine.cmd(name, argJson)",
         meta="web/WebEngine.kt — every control path in the app funnels through here",
-        h=1050,
+        h=1000,
         nodes=[
-            node("s", "start", "command(name, argJson)", 40, 40),
+            node("s", "start", "cmd(name, argJson)", 40, 40),
             node(
-                "p1",
-                "proc",
-                'payload = jsQuote("""{"cmd":"$name","arg":$argJson}""")',
-                40,
-                160,
-                w=380,
-                h=66,
+                "d0",
+                "dec",
+                "play/playpause and\n!player.playing and ready ?",
+                55,
+                150,
+                w=330,
+                h=120,
             ),
+            node(
+                "e0",
+                "end",
+                "touchPlayer { dispatch(...) }\n// the command rides the touch",
+                490,
+                160,
+                w=330,
+                h=80,
+            ),
+            node("p1", "proc", "dispatch(name, argJson)", 40, 330, w=300, h=60),
+            node("d1", "dec", "ready ?", 55, 430, w=200, h=110),
             node(
                 "p2",
                 "proc",
-                'view.evaluateJavascript("window.__wz.cmd($payload)", result)',
-                40,
-                280,
-                w=400,
-                h=66,
+                "pending queue (MAX_PENDING)\nreplayed when the page says ready",
+                470,
+                440,
+                w=330,
+                h=80,
             ),
-            node("d1", "dec", 'result == null || result == "null" ?', 55, 410, w=300, h=120),
             node(
                 "p3",
                 "proc",
-                "retry queue: re-send after 350 ms\n(attempts += 1)",
-                490,
-                410,
-                w=320,
-                h=66,
-            ),
-            node("d2", "dec", "attempts >= 6 ?", 555, 540, w=250, h=110),
-            node("e1", "end", "log dropped command", 490, 700, w=240),
-            node(
-                "p4",
-                "proc",
-                "parse the returned JSON:\n"
-                "playing, positionMs, durationMs, quality,\n"
-                "captions, volume, videoId",
-                40,
+                'Bridge.send(JSONObject()\n  .put("cmd", name)\n  .put("argJson", argJson))',
+                470,
                 570,
-                w=360,
+                w=370,
                 h=110,
             ),
+            node("d2", "dec", "send returned true ?", 55, 620, w=300, h=110),
             node(
-                "p5",
-                "proc",
-                "apply to Compose state + MediaSession\nmetadata + notification progress",
-                40,
-                720,
-                w=380,
-                h=66,
+                "e1",
+                "end",
+                "log 'bridge not open'\n// the extension still holds it",
+                470,
+                730,
+                w=340,
+                h=80,
             ),
-            node("e2", "end", "Return result", 40, 840, w=180),
+            node("e2", "end", "Command delivered", 40, 790, w=260),
             node(
                 "n1",
                 "note",
-                "The retry queue covers the window between\n"
-                "a tap and the page's player object\n"
-                "existing, which is the single most common\n"
-                "cause of 'the button did nothing'.",
-                540,
-                700,
-                w=330,
-                h=120,
+                "Two waits live here. The pending queue\n"
+                "covers the page not being ready, and\n"
+                "Bridge.send covers the extension's port\n"
+                "not being open yet. Neither loses a\n"
+                "command: the extension's background holds\n"
+                "anything sent before the page links.",
+                940,
+                300,
+                w=350,
+                h=150,
+            ),
+        ],
+        edges=[
+            edge("s", "d0"),
+            edge("d0", "e0", "YES"),
+            edge("d0", "p1", "NO"),
+            edge("p1", "d1"),
+            edge("d1", "p2", "NO"),
+            edge("d1", "p3", "YES"),
+            edge("p2", "p3"),
+            edge("p3", "d2"),
+            edge("d2", "e2", "YES"),
+            edge("d2", "e1", "NO"),
+        ],
+    ),
+    page(
+        "WebEngine.request(name, argJson, onResult)",
+        meta="web/WebEngine.kt — the two host questions the page must answer: target and player",
+        h=760,
+        nodes=[
+            node("s", "start", "request(name, argJson, onResult)", 40, 40, w=380),
+            node("p1", "proc", "id = nextRequestId++\nreplies[id] = onResult", 40, 160, w=340, h=66),
+            node(
+                "p3",
+                "proc",
+                'Bridge.send({id, cmd, argJson})',
+                40,
+                280,
+                w=340,
+                h=60,
+            ),
+            node("d1", "dec", "channel open ?", 55, 400, w=260, h=110),
+            node("e1", "end", "onResult(\"\") at once\n// no channel to wait on", 470, 410, w=320),
+            node(
+                "p2",
+                "proc",
+                "arm REPLY_TIMEOUT_MS (2 s):\nif unanswered, onResult(\"\")",
+                40,
+                560,
+                w=380,
+                h=80,
+            ),
+            node("e2", "end", "handle() resolves it on {type:'reply', id, result}", 40, 690, w=520),
+            node(
+                "n1",
+                "note",
+                "Only target and player need an answer:\n"
+                "both name a rectangle the host must touch.\n"
+                "A page that never answers still yields the\n"
+                "empty result, so the caller's fallback runs\n"
+                "instead of the tap hanging.",
+                660,
+                400,
+                w=380,
+                h=150,
             ),
         ],
         edges=[
             edge("s", "p1"),
-            edge("p1", "p2"),
-            edge("p2", "d1"),
-            edge("d1", "p3", "YES (page not ready)"),
-            edge("d1", "p4", "NO"),
-            edge("p3", "d2"),
-            edge("d2", "p2", "NO — retry"),
-            edge("d2", "e1", "YES"),
-            edge("p4", "p5"),
-            edge("p5", "e2"),
+            edge("p1", "p3"),
+            edge("p3", "d1"),
+            edge("d1", "e1", "NO"),
+            edge("d1", "p2", "YES"),
+            edge("p2", "e2"),
         ],
     ),
     page(
@@ -236,7 +301,7 @@ PAGES["web_PageEngine"] = [
             node(
                 "n1",
                 "note",
-                "Resizing the WebView view is what reflows\n"
+                "Resizing the view is what reflows\n"
                 "the page, so a 180x101 box plus .wz-mini is\n"
                 "a real, still-playing mini player: the same\n"
                 "<video> element, not a thumbnail and not a\n"
@@ -262,7 +327,7 @@ PAGES["web_PageEngine"] = [
     ),
     page(
         "spoofVisibility() — why background audio works",
-        meta="web/WebEngine.kt + app/src/main/assets/wetubezero.js spoofVisibility() — the non-Premium background-play workaround",
+        meta="web/WebEngine.kt + app/src/main/assets/web_extensions/wetubezero/page.js spoofVisibility() — the non-Premium background-play workaround",
         h=900,
         nodes=[
             node("s", "start", "document start script", 40, 40),
@@ -337,7 +402,7 @@ PAGES["web_PageEngine"] = [
     ),
     page(
         "WebEngine.onReport(json) — the 1 s tick",
-        meta="web/WebEngine.kt ← app/src/main/assets/wetubezero.js report()",
+        meta="web/WebEngine.kt ← app/src/main/assets/web_extensions/wetubezero/page.js report()",
         h=1000,
         nodes=[
             node("s", "start", "onReport(json)", 40, 40),
@@ -1311,261 +1376,412 @@ PAGES["web_PageEngine"] += [
         ],
     ),
 ]
-
 # ----------------------------------------------------------------- bridge
 
-PAGES["web_WebBridge"] = [
+PAGES["web_Bridge"] = [
     page(
-        "WeTubeZero.post(json) — page to host",
-        meta='web/WebBridge.kt — @JavascriptInterface, called on the page thread',
+        "Bridge — the process runtime and the native port",
+        meta="web/Bridge.kt — the only channel between the app and the page",
         h=1150,
         nodes=[
-            node("s", "start", "post(json)", 40, 40),
-            node("p1", "proc", "parse with try/catch; drop malformed", 40, 150, w=330, h=60),
-            node("d1", "dec", "type ?", 55, 260, w=200, h=110),
+            node("s", "start", "Bridge.start(app)", 40, 40, w=280),
+            node(
+                "p1",
+                "proc",
+                "settings = GeckoRuntimeSettings\n"
+                "  .javaScriptEnabled(true)\n"
+                "  .consoleOutput(true)\n"
+                "runtime = GeckoRuntime.create(app, settings)",
+                40,
+                160,
+                w=400,
+                h=110,
+            ),
             node(
                 "p2",
                 "proc",
-                'OPEN\n'
-                "  openTarget(kind, id, title)",
-                450,
-                110,
-                w=330,
-                h=70,
+                "webExtensionController.ensureBuiltIn(\n"
+                '  "resource://android/assets/\n'
+                '   web_extensions/wetubezero/", EXT_ID)',
+                40,
+                320,
+                w=420,
+                h=100,
             ),
             node(
                 "p3",
                 "proc",
-                'REPORT\n'
-                "  engine.onReport(payload)",
-                450,
-                210,
-                w=330,
-                h=70,
+                "extension.setMessageDelegate(Native,\n"
+                '  NATIVE_APP = "wetubezero.bridge")',
+                40,
+                470,
+                w=420,
+                h=80,
             ),
+            node("e1", "end", "Runtime live, extension installing", 40, 600, w=380),
             node(
                 "p4",
                 "proc",
-                'READY\n'
-                "  flush the pending command queue,\n"
-                "  push __wz.settings",
-                450,
-                310,
-                w=330,
-                h=80,
+                "onConnect(port):\n"
+                "  port.setDelegate(Replies)\n"
+                "  this.port = port\n"
+                "  main.post { onPortOpen?() }",
+                40,
+                730,
+                w=420,
+                h=110,
             ),
             node(
                 "p5",
                 "proc",
-                'SCRAPE\n'
-                "  feed native surfaces\n"
-                "  (search rows, channel, comments)",
-                450,
-                420,
-                w=330,
+                "onPortMessage(m):\n"
+                "  main.post { onMessage?(m) }",
+                40,
+                890,
+                w=420,
                 h=80,
             ),
-            node(
-                "p5b",
-                "proc",
-                'IDENTITY\n'
-                "  GOOGLE   -> PageEvent.Google\n"
-                "  ACCOUNT  -> PageEvent.Account(info)\n"
-                "  ACCOUNTS -> PageEvent.Accounts(rows)\n"
-                "  // dropped when empty: a blank identity\n"
-                "  // would empty the account card mid-render",
-                830,
-                400,
-                w=360,
-                h=120,
-            ),
-            node("p6", "proc", "LOG\n  Log.d(\"wetubeZero\", msg)", 450, 530, w=330, h=60),
-            node("p7", "proc", "else — ignore", 450, 620, w=330, h=50),
-            node(
-                "p8",
-                "proc",
-                "all handlers hop to the main thread\n(Handler or Dispatchers.Main) before\n"
-                "touching Compose state",
-                450,
-                700,
-                w=330,
-                h=80,
-            ),
-            node("e", "end", "Return", 450, 820, w=140),
+            node("e2", "end", "A page message reaches WebEngine", 40, 1010, w=420),
             node(
                 "n1",
                 "note",
-                "@JavascriptInterface methods run on a\n"
-                "background thread, so nothing here may\n"
-                "touch the view hierarchy directly; the\n"
-                "hop to main is mandatory, not stylistic.",
-                850,
-                110,
-                w=320,
-                h=110,
+                "One runtime, one port, both built once.\n"
+                "Building the runtime in a Gecko content,\n"
+                "GPU or crash process would walk into the\n"
+                "engine's own startup, so it is created\n"
+                "only in the default process, guarded by\n"
+                "the process name ZeroApp reads.",
+                540,
+                160,
+                w=380,
+                h=160,
+            ),
+            node(
+                "n2",
+                "note",
+                "Everything crosses a thread here: onConnect\n"
+                "and onPortMessage arrive off the main\n"
+                "thread, and Bridge posts to main before\n"
+                "calling the engine. send() is the only\n"
+                "other direction, and it returns false until\n"
+                "the port exists — the engine retries.",
+                540,
+                390,
+                w=380,
+                h=160,
             ),
         ],
         edges=[
             edge("s", "p1"),
-            edge("p1", "d1"),
-            edge("d1", "p2", "open"),
-            edge("d1", "p3", "report"),
-            edge("d1", "p4", "ready"),
-            edge("d1", "p5", "scrape"),
-            edge("d1", "p5b", "identity"),
-            edge("d1", "p6", "log"),
-            edge("d1", "p7", "other"),
-            edge("p2", "p8"),
-            edge("p3", "p8"),
-            edge("p4", "p8"),
-            edge("p5", "p8"),
-            edge("p5b", "p8"),
-            edge("p6", "p8"),
-            edge("p7", "p8"),
-            edge("p8", "e"),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "e1"),
+            edge("e1", "p4"),
+            edge("p4", "p5"),
+            edge("p5", "e2"),
         ],
     ),
+]
+
+# ------------------------------------------------------- the bundled extension
+#
+# GeckoView has no `evaluateJavascript` and no `addJavascriptInterface`, so the
+# app and the page meet through ONE bundled WebExtension at
+# app/src/main/assets/web_extensions/wetubezero/.  Its files are their own .kfc
+# diagrams here: the manifest that wires the worlds, the isolated relay, the
+# background script that owns the native port and the request-layer ad blocker,
+# and the MAIN-world page script (the largest one, below).
+
+PAGES["assets_web_extensions_wetubezero_manifest"] = [
     page(
-        "WeTubeZero.getSettings() — host to page",
-        meta="web/WebBridge.kt — the page never reads a setting any other way",
-        h=700,
+        "manifest.json — which world each script runs in",
+        meta="assets/web_extensions/wetubezero/manifest.json — MV3, two worlds at document_start",
+        h=900,
         nodes=[
-            node("s", "start", "getSettings()", 40, 40),
+            node("s", "start", "ensureBuiltIn(EXT_URI, EXT_ID)", 40, 40, w=400),
             node(
                 "p1",
                 "proc",
-                "serialise the page-visible subset:\n"
-                "audioOnly, backgroundPlayback,\n"
-                "playbackSpeed, videoQuality,\n"
-                "captionsEnabled, captionLanguage,\n"
-                "captionTranslateTo, sponsorCategories,\n"
-                "showDislikes, adAutoSkip, hideShorts",
+                'gecko.id = "dev.wetube.zero"\n'
+                "permissions: nativeMessaging,\n"
+                "  geckoViewAddons, webRequest,\n"
+                "  webRequestBlocking\n"
+                'host_permissions: "*://*/*"',
                 40,
                 160,
-                w=380,
-                h=150,
+                w=420,
+                h=140,
             ),
-            node("e", "end", "Return JSON string", 40, 370, w=230),
-            node(
-                "n1",
-                "note",
-                "Serialisation is hand-rolled string\n"
-                "building, not reflection: this value is\n"
-                "injected straight into a JavaScript\n"
-                "expression, so every quote and backslash\n"
-                "must be escaped deliberately.",
-                560,
-                160,
-                w=330,
-                h=130,
-            ),
-        ],
-        edges=[
-            edge("s", "p1"),
-            edge("p1", "e"),
-        ],
-    ),
-    page(
-        "openTarget(kind, id, title)",
-        meta="web/WebBridge.kt — a tap in the page is intercepted and turned into a native route",
-        h=900,
-        nodes=[
-            node("s", "start", "openTarget(kind, id, title)", 40, 40),
-            node("d1", "dec", "kind ?", 55, 160, w=200, h=110),
             node(
                 "p2",
                 "proc",
-                "watch\nvalidate with isValidVideoId(id)\n"
-                "→ push Watch(id)\n"
-                "→ displayMode(WATCH)",
-                450,
-                110,
-                w=330,
-                h=90,
+                "background: bg.js\n// owns the native port",
+                40,
+                340,
+                w=380,
+                h=80,
             ),
             node(
                 "p3",
                 "proc",
-                "shorts\nvalidate id → push Watch(id) with the\n"
-                "Shorts flag so the overlay hides the rail",
-                450,
-                220,
-                w=330,
+                "content_scripts:\n"
+                "  relay.js  matches *://*/*\n"
+                "    run_at document_start\n"
+                "  page.js   matches *://*/*\n"
+                "    run_at document_start, world MAIN",
+                40,
+                470,
+                w=420,
+                h=140,
+            ),
+            node("e", "end", "Three scripts, two worlds, one channel", 40, 660, w=420),
+            node(
+                "n1",
+                "note",
+                "The MAIN world is required, not optional:\n"
+                "the page reads ytInitialData / ytcfg, and\n"
+                "the visibility spoof must override\n"
+                "document.hidden where the page sees it.\n"
+                "host_permissions is what lets the blocker\n"
+                "see every request.",
+                540,
+                160,
+                w=380,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "e"),
+        ],
+    ),
+]
+
+PAGES["assets_web_extensions_wetubezero_relay"] = [
+    page(
+        "relay.js — the isolated world bridges MAIN and the background",
+        meta="assets/web_extensions/wetubezero/relay.js — top frame only, document_start",
+        h=1060,
+        nodes=[
+            node("s", "start", "relay.js", 40, 40, w=200),
+            node("d0", "dec", "window.top === window ?", 55, 150, w=300, h=110),
+            node("e0", "end", "return\n// a subframe must never\ntake the native port", 520, 160, w=320),
+            node(
+                "p1",
+                "proc",
+                "install window 'message' listener\n"
+                "  accept e.source === window\n"
+                '  accept __wz === "up"',
+                40,
+                320,
+                w=420,
+                h=110,
+            ),
+            node(
+                "p2",
+                "proc",
+                "hello() every 150 ms until any up\n"
+                "message is heard (either world may\n"
+                "be injected first)",
+                40,
+                480,
+                w=420,
+                h=100,
+            ),
+            node(
+                "p3",
+                "proc",
+                'connect = browser.runtime.connect(\n  { name: "wz" })',
+                40,
+                630,
+                w=420,
+                h=80,
+            ),
+            node("d1", "dec", "opened ?", 55, 760, w=200, h=110),
+            node(
+                "p4",
+                "proc",
+                "retry in 250 ms while the\nqueue holds the page's messages",
+                460,
+                750,
+                w=400,
+                h=90,
+            ),
+            node(
+                "e1",
+                "end",
+                "flush the queue · relay up\nonMessage -> postMessage({__wz:'down'})",
+                40,
+                890,
+                w=460,
+            ),
+            node(
+                "n1",
+                "note",
+                "The page deliberately holds its first\n"
+                "message until it sees `hello`, because a\n"
+                "postMessage that arrives before the other\n"
+                "side listens is gone for good.",
+                920,
+                300,
+                w=360,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "d0"),
+            edge("d0", "e0", "NO"),
+            edge("d0", "p1", "YES"),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "d1"),
+            edge("d1", "p4", "NO"),
+            edge("p4", "e1"),
+            edge("d1", "e1", "YES"),
+        ],
+    ),
+]
+
+PAGES["assets_web_extensions_wetubezero_bg"] = [
+    page(
+        "bg.js — the native port and the request-layer ad blocker",
+        meta="assets/web_extensions/wetubezero/bg.js — the only script allowed to talk to the app",
+        h=1350,
+        nodes=[
+            node("s", "start", "bg.js loads", 40, 40, w=240),
+            node(
+                "d0",
+                "dec",
+                "webRequest.onBeforeRequest\nadBlock && shouldBlock(url) ?",
+                55,
+                160,
+                w=420,
+                h=110,
+            ),
+            node(
+                "p1",
+                "proc",
+                "countBlocked() 500 ms coalesce\nreturn { cancel: true }",
+                520,
+                170,
+                w=380,
+                h=80,
+            ),
+            node(
+                "p2",
+                "proc",
+                "shouldBlock(url):\n"
+                "  hostMatches(host) in HOST_SET,\n"
+                "  or on youtube / google an\n"
+                "  AD_PATHS match",
+                40,
+                320,
+                w=420,
+                h=120,
+            ),
+            node(
+                "p3",
+                "proc",
+                "connectNative('wetubezero.bridge')\n"
+                "retry in 250 ms until it opens",
+                40,
+                490,
+                w=420,
                 h=90,
             ),
             node(
                 "p4",
                 "proc",
-                "channel / playlist / search\nroute to the native screen that owns\n"
-                "that shape (scraped rows)",
-                450,
-                330,
-                w=330,
-                h=90,
+                "onMessage(m):\n"
+                "  m.ctl === 'adblock' -> adBlock = m.enabled\n"
+                "  else sendToPage(m)",
+                40,
+                630,
+                w=420,
+                h=110,
             ),
-            node("p5", "proc", "unknown — let the page navigate itself", 450, 440, w=330, h=60),
-            node("d2", "dec", "id missing or invalid ?", 555, 560, w=260, h=110),
+            node(
+                "p5",
+                "proc",
+                'runtime.onConnect(name === "wz"):\n'
+                "  page = connection\n"
+                "  on message -> sendToNative(m)",
+                40,
+                790,
+                w=420,
+                h=110,
+            ),
             node(
                 "p6",
                 "proc",
-                "fall back to the raw URL in the WebView\n(graceful degrade, never a dead tap)",
-                450,
-                720,
-                w=340,
-                h=80,
+                "sendToNative / sendToPage:\n"
+                "queue (200 / 50) while the far\n"
+                "end is not open yet",
+                40,
+                950,
+                w=420,
+                h=100,
             ),
-            node("e", "end", "Route pushed", 450, 840, w=180),
+            node(
+                "e",
+                "end",
+                "Both channels open lazily,\nneither loses a message",
+                40,
+                1090,
+                w=420,
+            ),
             node(
                 "n1",
                 "note",
-                "Selectors and DOM shapes are the fragile\n"
-                "part of this app. Every scraper and every\n"
-                "tap hook is try/catch'd, and the fallback\n"
-                "is always 'let YouTube's own page do it'.",
-                860,
-                160,
-                w=330,
-                h=130,
+                "The rules mirror the old Kotlin\n"
+                "AdBlocker.kt exactly: host matched\n"
+                "exactly or as a parent domain, path\n"
+                "rules only on youtube / google, and\n"
+                "video hosts (googlevideo, ytimg,\n"
+                "ggpht) are never blocked.",
+                540,
+                620,
+                w=360,
+                h=170,
             ),
         ],
         edges=[
-            edge("s", "d1"),
-            edge("d1", "p2", "watch / live / embed"),
-            edge("d1", "p3", "shorts"),
-            edge("d1", "p4", "channel / playlist"),
-            edge("d1", "p5", "other"),
-            edge("p2", "d2"),
-            edge("p3", "d2"),
-            edge("p4", "d2"),
-            edge("p5", "d2"),
-            edge("d2", "p6", "YES"),
-            edge("d2", "e", "NO"),
+            edge("s", "d0"),
+            edge("d0", "p1", "YES"),
+            edge("d0", "p2", "NO"),
+            edge("p1", "p3"),
+            edge("p2", "p3"),
+            edge("p3", "p4"),
+            edge("p4", "p5"),
+            edge("p5", "p6"),
             edge("p6", "e"),
         ],
     ),
 ]
-
-# ------------------------------------------------------- injected page script
+# --------------------------------------------------- the MAIN-world page script
 #
-# The app injects exactly ONE asset into the WebView: app/src/main/assets/
-# wetubezero.js.  One .kfc per source file, so every page about that script
-# lives here: the entry guard, the transport, the DOM readers, the settings
-# map, the visibility spoof, playback, cosmesis, the display modes, the three
-# loops, the command switch, comments, reporting, the recorder and boot().
+# app/src/main/assets/web_extensions/wetubezero/page.js — the last file of the
+# bundle and by far the biggest: the entry guard, the transport, the DOM readers,
+# the settings map, the visibility spoof, playback, cosmesis, the display modes,
+# the three loops, the command switch, comments, reporting, the recorder and
+# boot(). It is installed in the MAIN world at document_start, so the page it
+# patches and the page YouTube sees are one and the same.
 
-PAGES["assets_wetubezero"] = [
+PAGES["assets_web_extensions_wetubezero_page"] = [
     page(
-        "wetubezero.js entry — re-injection guard, IS_YT / IS_TOP / IS_GOOGLE, the boot trigger",
-        meta="app/src/main/assets/wetubezero.js — the document-start IIFE, the three constants, and the three things that run before DOMContentLoaded",
+        "page.js entry — re-injection guard, IS_YT / IS_TOP / IS_GOOGLE, the boot trigger",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the document-start IIFE, the three constants, and the three things that run before DOMContentLoaded",
         h=1350,
         nodes=[
-            node("s", "start", "wetubezero.js — document-start IIFE", 40, 40, w=340),
+            node("s", "start", "page.js — document-start IIFE", 40, 40, w=340),
             node("d1", "dec", "window.__wz &&\nwindow.__wz.version === 1 ?", 55, 150, w=320, h=116),
             node(
                 "pa",
                 "proc",
                 "try { window.__wz.refresh() } catch (_) {}\n"
-                "// the old WebView fell back to onPageStarted:\n"
+                "// the page's own onPageStarted was the fallback:\n"
                 "// settings re-read, boot() re-run, nothing reinstalled",
                 500,
                 150,
@@ -1679,7 +1895,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "video() / currentVideoId() / shortsId() / title() / channel() / player()",
-        meta="app/src/main/assets/wetubezero.js — the six DOM readers every other function leans on",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the six DOM readers every other function leans on",
         h=1050,
         nodes=[
             node("s", "start", "the DOM readers", 40, 40, w=280),
@@ -1766,7 +1982,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "post() / log() / readSettings() — the page to host channel",
-        meta="app/src/main/assets/wetubezero.js — WeTubeZero.post / getSettings, and why a subframe can never poison the state",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — post() / readSettings(), and why a subframe can never poison the state",
         h=1080,
         nodes=[
             node("s", "start", "post(obj) / log(message) / readSettings()", 40, 40, w=420),
@@ -1801,7 +2017,7 @@ PAGES["assets_wetubezero"] = [
                 "n1",
                 "note",
                 "The bridge is top-frame only on both sides: the page stamps\n"
-                "top = 1 and the host's WebBridge rejects any message without\n"
+                "top = 1 and the host rejects any message without\n"
                 "it. YouTube's hidden accounts.google.com frame answers with a\n"
                 "bare Error 401 page — a title and no player — and unfiltered\n"
                 "it would overwrite the video title and drag the reported\n"
@@ -1824,7 +2040,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "applySettings(s) — the one settings map",
-        meta="app/src/main/assets/wetubezero.js — host keys translated into state, and the player-stateful ones re-applied lazily",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — host keys translated into state, and the player-stateful ones re-applied lazily",
         h=1050,
         nodes=[
             node("s", "start", "applySettings(s)   // entry, refresh(), cmd('settings')", 40, 40, w=440),
@@ -1896,7 +2112,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "spoofVisibility() — the document-start lie",
-        meta="app/src/main/assets/wetubezero.js — the Page Visibility spoof, plus web/WebEngine.kt never pausing the view",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the Page Visibility spoof, plus web/WebEngine.kt never pausing the view",
         h=1150,
         nodes=[
             node("s", "start", "spoofVisibility()   // IS_YT, before YouTube's scripts", 40, 40, w=460),
@@ -1950,7 +2166,7 @@ PAGES["assets_wetubezero"] = [
             node(
                 "n1",
                 "note",
-                "All of it inside one try/catch: a WebView that refuses\n"
+                "All of it inside one try/catch: an engine that refuses\n"
                 "defineProperty still boots — it just loses background audio.",
                 600,
                 160,
@@ -1984,7 +2200,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "startPlay() / stopPlay() — starting playback is not video.play()",
-        meta="app/src/main/assets/wetubezero.js — playVideo() first, the bare element second, both silent on failure",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — playVideo() first, the bare element second, both silent on failure",
         h=900,
         nodes=[
             node("s", "start", "startPlay() / stopPlay()", 40, 40, w=360),
@@ -2041,7 +2257,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "installStyle() / installShortsStyle() / toast() — the cosmetics",
-        meta="app/src/main/assets/wetubezero.js — the wz-style sheet, the hideShorts switch and the floating toast",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the wz-style sheet, the hideShorts switch and the floating toast",
         h=1000,
         nodes=[
             node("s", "start", "installStyle() / installShortsStyle() / toast(text)", 40, 40, w=500),
@@ -2114,7 +2330,7 @@ PAGES["assets_wetubezero"] = [
             node(
                 "n1",
                 "note",
-                "The host never resizes the WebView to the picture: the watch page\n"
+                "The host never resizes the view to the picture: the watch page\n"
                 "pauses under roughly 260 CSS px, which is exactly what a 16:9\n"
                 "window would give it. The engine keeps the whole window and the\n"
                 "letterboxing happens here.",
@@ -2136,7 +2352,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "applyDisplayMode() / applyAudioOnly() — one class per mode",
-        meta="app/src/main/assets/wetubezero.js — the mode switch and the defensive sibling walk",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the mode switch and the defensive sibling walk",
         h=1200,
         nodes=[
             node("s", "start", "applyDisplayMode() / applyAudioOnly()", 40, 40, w=440),
@@ -2242,7 +2458,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "sponsorTick() — the 250 ms skip loop",
-        meta="app/src/main/assets/wetubezero.js — the segments come from the host, the seek happens here",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the segments come from the host, the seek happens here",
         h=1150,
         nodes=[
             node("s", "start", "sponsorTick()   // every 250 ms", 40, 40, w=340),
@@ -2313,7 +2529,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "adAutoSkip() — the 250 ms ad loop",
-        meta="app/src/main/assets/wetubezero.js — click the skip button, or end a short ad outright",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — click the skip button, or end a short ad outright",
         h=1100,
         nodes=[
             node("s", "start", "adAutoSkip()   // every 250 ms", 40, 40, w=340),
@@ -2379,7 +2595,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "injectDislike(votes) — the Return YouTube Dislike badge",
-        meta="app/src/main/assets/wetubezero.js — the count comes from the host, the badge is drawn here",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the count comes from the host, the badge is drawn here",
         h=1100,
         nodes=[
             node("s", "start", "injectDislike(votes)", 40, 40, w=340),
@@ -2448,7 +2664,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "setCaptions() / setSpeed() / setQuality() / applyPerVideo()",
-        meta="app/src/main/assets/wetubezero.js — the player-stateful settings and the pass that re-asserts them",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the player-stateful settings and the pass that re-asserts them",
         h=1100,
         nodes=[
             node("s", "start", "applyPerVideo()", 40, 40, w=280),
@@ -2499,7 +2715,7 @@ PAGES["assets_wetubezero"] = [
                 "        qualityLabel, take its quality ('tiny'|'small'|'medium'|\n"
                 "        'large'|'hd720' …); no such level -> leave the video alone\n"
                 "  setPlaybackQualityRange(level, level)\n"
-                "  else setPlaybackQuality(level)   // a WebView with only the older API",
+                "  else setPlaybackQuality(level)   // an engine with only the older API",
                 620,
                 600,
                 w=580,
@@ -2546,7 +2762,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "related() / postRelated() — the page's own up-next rail",
-        meta="app/src/main/assets/wetubezero.js — fixed sub-element queries, because WATCH hides the rail",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — fixed sub-element queries, because WATCH hides the rail",
         h=1050,
         nodes=[
             node("s", "start", "postRelated()", 40, 40, w=260),
@@ -2616,7 +2832,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "stepVideo(dir) — prev / next on the page's own queue",
-        meta="app/src/main/assets/wetubezero.js — the player element is the real surface; the mobile buttons are only the fallback",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the player element is the real surface; the mobile buttons are only the fallback",
         h=1150,
         nodes=[
             node("s", "start", "stepVideo(dir)", 40, 40, w=260),
@@ -2696,7 +2912,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "cmd(message) — the host to page switch",
-        meta="app/src/main/assets/wetubezero.js — one switch, one JSON value back, null when the name is unknown",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — one switch, one JSON value back, null when the name is unknown",
         h=1480,
         nodes=[
             node("s", "start", "cmd({ cmd, arg })   // window.__wz.cmd", 40, 40, w=400),
@@ -2786,7 +3002,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "comments() — YouTube's own sheet, promoted to a screen",
-        meta="app/src/main/assets/wetubezero.js — openComments / closeComments / watchComments, not a rebuild",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — openComments / closeComments / watchComments, not a rebuild",
         h=1350,
         nodes=[
             node("s", "start", "comments(arg)   // cmd('comments', 'open' | 'close')", 40, 40, w=520),
@@ -2922,7 +3138,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "report() — the 1 s tick the whole native UI is built on",
-        meta="app/src/main/assets/wetubezero.js — video change, rail retries, per-video re-apply, the orphaned recorder, the state packet",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — video change, rail retries, per-video re-apply, the orphaned recorder, the state packet",
         h=1560,
         nodes=[
             node("s", "start", "report()   // every 1000 ms, and once at boot", 40, 40, w=440),
@@ -3113,7 +3329,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "boot() — one-time setup, three listeners, three timers",
-        meta="app/src/main/assets/wetubezero.js — DOMContentLoaded (or immediately, if the document is already parsed), top frame only, once",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — DOMContentLoaded (or immediately, if the document is already parsed), top frame only, once",
         h=1400,
         nodes=[
             node("s", "start", "boot()", 40, 40, w=180),
@@ -3222,7 +3438,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "recordStart(kind) — capture the player that is already playing",
-        meta="app/src/main/assets/wetubezero.js — cmd('recordStart', kind)",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — cmd('recordStart', kind)",
         h=1200,
         nodes=[
             node("s", "start", "recordStart(kind)", 40, 40, w=300),
@@ -3233,8 +3449,8 @@ PAGES["assets_wetubezero"] = [
                 "group",
                 "guards — each one trips recFail(message)\n"
                 "  !v                      'There is no player on this page'\n"
-                "  !v.captureStream        'This WebView cannot capture the player'\n"
-                "  !window.MediaRecorder   'This WebView cannot record'\n"
+                "  !v.captureStream        'This engine cannot capture the player'\n"
+                "  !window.MediaRecorder   'This engine cannot record'\n"
                 "  !v.currentSrc ||\n"
                 "  v.readyState < 2        'The player has not loaded anything yet'\n"
                 "  !recMime(kind)          'No recorder codec is available here'\n"
@@ -3270,7 +3486,7 @@ PAGES["assets_wetubezero"] = [
             node(
                 "g2",
                 "group",
-                "recMime(kind) — first codec the WebView admits to\n"
+                "recMime(kind) — first codec the engine admits to\n"
                 "  audio ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']\n"
                 "  video ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']\n"
                 "  MediaRecorder.isTypeSupported picks; '' → recFail",
@@ -3346,7 +3562,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "recordStop() / recordPull() — the host's demand loop, answered",
-        meta="app/src/main/assets/wetubezero.js — one pull, one reply",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — one pull, one reply",
         h=1300,
         nodes=[
             node("s", "start", "recordStop() / recordPull()", 40, 40, w=360),
@@ -3471,7 +3687,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "pageKind() / shortsParked() — what this document is",
-        meta="app/src/main/assets/wetubezero.js — the kind the host routes on, and the parked-Short geometry",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the kind the host routes on, and the parked-Short geometry",
         h=980,
         nodes=[
             node("s", "start", "pageKind()", 40, 40, w=240),
@@ -3559,7 +3775,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "shortsInfo() — the native Short screen's model",
-        meta="app/src/main/assets/wetubezero.js — title, channel, avatar and subscribe, out of the reel bar",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — title, channel, avatar and subscribe, out of the reel bar",
         h=700,
         nodes=[
             node("s", "start", "shortsInfo()", 40, 40, w=240),
@@ -3610,7 +3826,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "reportStall() — the parked-Short signal",
-        meta="app/src/main/assets/wetubezero.js — tells the host when a Short is parked, so it can supply the touch",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — tells the host when a Short is parked, so it can supply the touch",
         h=780,
         nodes=[
             node("s", "start", "reportStall()   // every 1 s tick, only on a Short", 40, 40, w=460),
@@ -3661,7 +3877,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "TARGETS / rectOf / aimedAt / unborrow — a control reached by a real touch",
-        meta="app/src/main/assets/wetubezero.js — the page answers with a control's centre; the host dispatches the touch",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the page answers with a control's centre; the host dispatches the touch",
         h=1300,
         nodes=[
             node("s", "start", "targetRect(name)", 40, 40, w=300),
@@ -3735,7 +3951,7 @@ PAGES["assets_wetubezero"] = [
                 "A JavaScript .click() is not a user gesture, so\n"
                 "YouTube's handlers refuse it. The measured rect\n"
                 "travels back and the host dispatches a real touch\n"
-                "through the WebView.",
+                "through the view.",
                 640,
                 140,
                 w=460,
@@ -3774,7 +3990,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "pageHeaderInfo() / headerModel() / dig() — the shared header",
-        meta="app/src/main/assets/wetubezero.js — the DOM header, then ytInitialData for whatever the DOM hid",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the DOM header, then ytInitialData for whatever the DOM hid",
         h=1380,
         nodes=[
             node("s", "start", "pageHeaderInfo()   // the channel page and the You page share it", 40, 40, w=560),
@@ -3908,7 +4124,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "accountsInfo() / reportAccounts() — Google's chooser, read in place",
-        meta="app/src/main/assets/wetubezero.js — the rows the native Accounts overlay draws, read off Google's own page and polled until they settle",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the rows the native Accounts overlay draws, read off Google's own page and polled until they settle",
         h=1050,
         nodes=[
             node("s", "start", "reportAccounts()   // once at boot, then every 1000 ms", 40, 40, w=520),
@@ -4002,7 +4218,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "openVideo(id) — the rail hop, page side",
-        meta="app/src/main/assets/wetubezero.js — click the rail's own link so the document and its <video> survive",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — click the rail's own link so the document and its <video> survive",
         h=1000,
         nodes=[
             node("s", "start", "openVideo(id)", 40, 40, w=260),
@@ -4088,7 +4304,7 @@ PAGES["assets_wetubezero"] = [
     ),
     page(
         "playbackStalled(v, p, kind) — the shape the page cannot fix",
-        meta="app/src/main/assets/wetubezero.js — the question report() asks, answered for the host's ladder",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — the question report() asks, answered for the host's ladder",
         h=1900,
         nodes=[
             node(

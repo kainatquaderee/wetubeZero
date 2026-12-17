@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>wetubeZero — YouTube in Android's WebView, with the ad blocker built in</title>
-<meta name="description" content="wetubeZero is an Android YouTube client that runs the real YouTube web app inside the system WebView, so YouTube's own JavaScript negotiates the streams — with ad blocking, SponsorBlock, background audio, a floating player, downloads and a native offline player on top.">
+<title>wetubeZero — YouTube in a bundled GeckoView, with the ad blocker built in</title>
+<meta name="description" content="wetubeZero is an Android YouTube client that runs the real YouTube web app inside a bundled Mozilla GeckoView, so YouTube's own JavaScript negotiates the streams — with ad blocking, SponsorBlock, background audio, a floating player, downloads and a native offline player on top.">
 <meta name="theme-color" content="#0B0B0F">
 <meta property="og:title" content="wetubeZero">
-<meta property="og:description" content="The real YouTube web app in Android's WebView — with ad blocking, SponsorBlock, background audio, downloads and offline playback on top.">
+<meta property="og:description" content="The real YouTube web app in a bundled GeckoView — with ad blocking, SponsorBlock, background audio, downloads and offline playback on top.">
 <meta property="og:type" content="website">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -41,10 +41,10 @@
   <div class="hero">
     <div class="wrap">
       <div>
-        <span class="eyebrow">Android · Kotlin · system WebView</span>
+        <span class="eyebrow">Android · Kotlin · bundled GeckoView</span>
         <h1>YouTube's own player.<br><em>Our</em> everything else.</h1>
         <p class="lede">
-          wetubeZero runs the real YouTube web app inside Android's system <strong>WebView</strong>,
+          wetubeZero runs the real YouTube web app inside a bundled Mozilla <strong>GeckoView</strong>,
           so YouTube's own JavaScript mints the streaming tokens that broke every native
           extractor. On top of it sit the parts YouTube doesn't give you: an
           <strong>ad blocker at the request layer</strong>, SponsorBlock, dislike counts,
@@ -60,7 +60,7 @@
 
         <ul class="facts">
           <li>minSdk 26</li>
-          <li>one WebView, never destroyed</li>
+          <li>one Gecko session, never destroyed</li>
           <li>no servers of ours</li>
           <li>WebM downloads</li>
           <li>Compose shell</li>
@@ -106,7 +106,7 @@
           <span class="tag">the way around</span>
           <h3>Let the browser negotiate</h3>
           <p>
-            A WebView loading <code class="inline">m.youtube.com</code> is not an imitation
+            A GeckoView loading <code class="inline">m.youtube.com</code> is not an imitation
             of the YouTube player — it <em>is</em> the YouTube player. The ciphers, the
             signatures and the PO-tokens are minted by YouTube's own JavaScript, so
             playback is exactly as healthy as it is in Chrome, and it stays healthy without
@@ -130,9 +130,12 @@
   <section>
     <div class="wrap">
       <div class="kicker">Architecture</div>
-      <h2>One WebView, created once, never destroyed</h2>
+      <h2>One GeckoView, created once, never destroyed</h2>
       <p class="section-lede">
-        The engine is built at process start and Compose only ever moves and resizes it.
+        GeckoView 140 — Mozilla's engine, the one Firefox ships — is bundled in the APK
+        rather than borrowed from the phone, so every device runs the same engine version
+        this app chose. The view is built at process start and Compose only ever moves and
+        resizes it.
         So rotating the device, opening Settings, or dropping to the floating player
         cannot interrupt playback — there is nothing to reload. A foreground
         <code class="inline">mediaPlayback</code> service with a real MediaSession holds the
@@ -171,8 +174,8 @@
         <div class="card">
           <h3>Top-frame only bridge</h3>
           <p>
-            The page posts up through <code class="inline">@JavascriptInterface</code> and
-            the host drives down through <code class="inline">window.__wz.cmd()</code>. The
+            The page posts up through the bundled WebExtension's native port and the host
+            drives down through <code class="inline">window.__wz.cmd()</code>. The
             page stamps every message as top-frame and the host rejects anything that
             isn't — without that guard YouTube's embedded frames answer too, and the
             cross-talk is read as a bad request.
@@ -194,7 +197,7 @@
       <div class="grid c4">
         <div class="card">
           <h3>Ad blocking</h3>
-          <p>Every request is checked at the WebView against a host list and YouTube's own ad paths, and answered with an empty 200 — never a null, which would let the real request through. Cosmetic hiding runs in the page as well.</p>
+          <p>Every request is checked inside the app's own WebExtension against a host list and YouTube's own ad paths, and blocked at the request layer — the request is simply never sent, with no faked response for the page to trip over. Cosmetic hiding runs in the page as well.</p>
         </div>
         <div class="card">
           <h3>SponsorBlock</h3>
@@ -206,7 +209,7 @@
         </div>
         <div class="card">
           <h3>Background playback</h3>
-          <p>The page's Page Visibility API and <code class="inline">document.hasFocus()</code> are spoofed, the WebView is never paused, and a mediaPlayback foreground service holds the process open. Lock-screen play, pause, seek, next and previous all work.</p>
+          <p>The page's Page Visibility API and <code class="inline">document.hasFocus()</code> are spoofed, the view is never paused, and a mediaPlayback foreground service holds the process open. Lock-screen play, pause, seek, next and previous all work.</p>
         </div>
         <div class="card">
           <h3>Audio only</h3>
@@ -230,7 +233,7 @@
         </div>
         <div class="card">
           <h3>Offline playback</h3>
-          <p>A saved file plays in a native media3 player, with no network and without touching the WebView. A download you cannot play is not a download.</p>
+          <p>A saved file plays in a native media3 player, with no network and without touching the page. A download you cannot play is not a download.</p>
         </div>
         <div class="card">
           <h3>Channel pages</h3>
@@ -312,7 +315,7 @@
         </figure>
         <figure>
           <div class="shot"><img loading="lazy" src="img/offline.jpg" width="560" height="1244" alt="Offline playback of a saved video"></div>
-          <figcaption><b>Offline</b><span>A saved file in a native media3 player: scrubber, ±10 s, speed, no WebView, no network.</span></figcaption>
+          <figcaption><b>Offline</b><span>A saved file in a native media3 player: scrubber, ±10 s, speed, no page, no network.</span></figcaption>
         </figure>
         <figure>
           <div class="shot"><img loading="lazy" src="img/settings.jpg" width="560" height="1244" alt="Settings screen"></div>
@@ -371,7 +374,7 @@
             <li>Casting / DLNA — no remote playback target yet.</li>
             <li>Invidious / Piped backends — the phone app's alternate sources are not wired in.</li>
             <li>Watch-history and playlist sync — nothing leaves the device, and there is no sync engine to leave it.</li>
-            <li>Subscription import — you sign in to YouTube inside the WebView instead, which is what makes history, playlists and subscriptions work natively.</li>
+            <li>Subscription import — you sign in to YouTube inside the app instead, which is what makes history, playlists and subscriptions work natively.</li>
             <li>Studio-quality formats beyond what the page offers — see the downloads section above.</li>
             <li>App Links verification — only Google can publish <code class="inline">assetlinks.json</code> for youtube.com, so a tapped link goes through a chooser or the Share sheet. Both routes work; neither is silent.</li>
           </ul>
@@ -388,9 +391,11 @@
         JDK 17 and the Android SDK for API 35 — or nothing at all: every
         <code class="inline">v*</code> tag publishes a signed APK from
         <a href="https://github.com/kainatquaderee/wetubeZero/releases">the releases page</a>, checksummed, so a phone
-        can install it without a build machine.
+        can install it without a build machine. Bundling the engine costs most of the
+        APK's size — the debug build is around half a gigabyte — and buys one engine
+        version on every device.
       </p>
-      <pre><span class="c"># one universal debug APK, no ABI split</span>
+      <pre><span class="c"># one universal debug APK, no ABI split (~500 MB: GeckoView is bundled)</span>
 ./gradlew :app:assembleDebug        <span class="c"># app/build/outputs/apk/debug/app-debug.apk</span>
 
 <span class="c"># the checks the project holds itself to</span>
@@ -414,9 +419,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk</pre>
           <p>
             CI holds the same key in repository secrets. Pushing a tag is the whole release:
           </p>
-          <pre style="margin-top:12px">git tag v0.1.2 &amp;&amp; git push origin v0.1.2
+          <pre style="margin-top:12px">git tag v0.2.0 &amp;&amp; git push origin v0.2.0
 <span class="c"># lint → tests → both APKs → verify 16 KB + signature
-# → release with wetubeZero-v0.1.2.apk and SHA256SUMS.txt</span></pre>
+# → release with wetubeZero-v0.2.0.apk and SHA256SUMS.txt</span></pre>
         </div>
         <div class="card">
           <h3>Make it the handler</h3>
@@ -460,7 +465,7 @@ python3 KFC/tools/gen.py</pre>
 
 <footer>
   <div class="wrap">
-    <span>wetubeZero 0.1.2 · <code class="inline">dev.wetube.zero</code></span>
+    <span>wetubeZero 0.2.0 · <code class="inline">dev.wetube.zero</code></span>
     <span class="sep"></span>
     <a href="https://github.com/kainatquaderee/wetubeZero">Repository</a>
     <a href="#top">Back to top</a>

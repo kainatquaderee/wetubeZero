@@ -22,7 +22,7 @@ import dev.wetube.zero.R
 import dev.wetube.zero.Zero
 
 /**
- * Keeps the process — and therefore the WebView's audio — alive off-screen.
+ * Keeps the process — and therefore the page's audio — alive off-screen.
  *
  * Android is free to kill a backgrounded process at any moment; a foreground
  * service with `mediaPlayback` type is the only sanctioned way to say "this is

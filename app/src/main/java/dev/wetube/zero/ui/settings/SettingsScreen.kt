@@ -199,7 +199,7 @@ fun SettingsScreen(
         ) {
             ZeroSwitchRow(
                 title = "Block ad requests",
-                subtitle = "Refused at the WebView, before the page sees them",
+                subtitle = "Refused inside the browser, before the page sees them",
                 checked = app.adBlockEnabled,
                 onChange = { on -> settings.update { it.copy(adBlockEnabled = on) } },
             )

@@ -37,7 +37,7 @@ data class AppSettings(
     val startPage: String = "home",
     val downloadLimitMb: Int = 0,
     /**
-     * Whether the WebView is browsing as a stranger.
+     * Whether the session is browsing as a stranger.
      *
      * Shell state rather than a preference, but it is kept here because it has
      * to outlive the process: the cookies it suppresses do. A restart that came
@@ -59,7 +59,7 @@ data class AppSettings(
 
 /**
  * SharedPreferences-backed store, exposed as a `StateFlow` so Compose screens
- * and the WebView both follow the same snapshot.
+ * and the engine both follow the same snapshot.
  */
 class SettingsStore(context: Context) {
 

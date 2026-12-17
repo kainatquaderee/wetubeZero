@@ -53,7 +53,7 @@ PAGES["ui_App"] = [
             node(
                 "n1",
                 "note",
-                "The WebView already exists — ZeroApp built it\n"
+                "The engine already exists — ZeroApp built it\n"
                 "at process start. Compose adopts it, so an\n"
                 "intent that arrives while audio is playing\n"
                 "does not disturb playback.",
@@ -76,7 +76,7 @@ PAGES["ui_App"] = [
     ),
     page(
         "ZeroRoot — tabs and native screens",
-        meta="ui/App.kt — five tabs, one permanently alive WebView behind them",
+        meta="ui/App.kt — five tabs, one permanently alive engine behind them",
         h=1200,
         nodes=[
             node("s", "start", "openTab(tab)", 40, 40, w=260),
@@ -110,7 +110,7 @@ PAGES["ui_App"] = [
                 w=340,
                 h=80,
             ),
-            node("p3", "proc", "show the WebView slot in the layout", 55, 570, w=350, h=60),
+            node("p3", "proc", "show the engine slot in the layout", 55, 570, w=350, h=60),
             node("e2", "end", "The web tab, shown", 55, 680, w=240),
             node(
                 "n1",
@@ -245,9 +245,9 @@ PAGES["ui_App"] = [
             ),
             node("e3", "end", "Back on the You screen", 40, 1230, w=280),
             node("e4", "end", "The list waits", 600, 1230, w=240),
-            node("n1", "note", "The chooser is server-rendered, so it is\nthe one thing that knows the accounts for\ncertain. CookieManager could be scraped,\nbut Google rotates __Secure-1PSIDTS every\nfew minutes and WebView keeps part of the\naccount state outside the jar.", 1080, 150, w=440, h=170),
+            node("n1", "note", "The chooser is server-rendered, so it is\nthe one thing that knows the accounts for\ncertain. CookieManager could be scraped,\nbut Google rotates __Secure-1PSIDTS every\nfew minutes and the engine keeps part of the\naccount state outside the jar.", 1080, 150, w=440, h=170),
             node("n2", "note", "There is no current-account marker in the\nchooser's DOM. The tick is decided by\nmatching the row's name and email against\nthe identity the /feed/you page reported.", 1080, 360, w=440, h=130),
-            node("n3", "note", "Everything stays in the single WebView:\nno cookie editing, no Profile swap, no\nrebuild — so an account can be switched\nwithout playback being interrupted and\nwithout the one-never-detached-view rule\nbeing broken.", 1080, 530, w=440, h=170),
+            node("n3", "note", "Everything stays in the single session:\nno cookie editing, no Profile swap, no\nrebuild — so an account can be switched\nwithout playback being interrupted and\nwithout the one-never-detached-view rule\nbeing broken.", 1080, 530, w=440, h=170),
             node("n4", "note", "Google's form is the only place to type\ncredentials, so sign-in is its page under\nour bar. cmd() answers '' while the page\nis Google's, so no wz-* class and no\nplayer command can land on the form.", 1080, 740, w=440, h=160),
         ],
         edges=[
@@ -691,7 +691,7 @@ PAGES["ui_WatchOverlay"] = [
             node(
                 "p3",
                 "proc",
-                "MINI\n180x101 card, bottom-right, draggable;\nWebView resized to the card; page .wz-mini",
+                "MINI\n180x101 card, bottom-right, draggable;\nthe view sized to the card; page .wz-mini",
                 470,
                 340,
                 w=350,
@@ -715,7 +715,7 @@ PAGES["ui_WatchOverlay"] = [
                 w=380,
                 h=90,
             ),
-            node("e", "end", "One WebView, four costumes", 470, 700, w=280),
+            node("e", "end", "One engine, four costumes", 470, 700, w=280),
             node(
                 "n1",
                 "note",
@@ -1104,7 +1104,7 @@ PAGES["ui_Screens"] = [
             node("s", "start", "ZeroRoot", 40, 40, w=180),
             node("g1", "group", "Native, fully ours\nTop bar · bottom nav\nWatch overlay · mini player\nYou tab + settings · accounts\nSearch · Downloads · About", 40, 160, w=380, h=150),
             node("g2", "group", "Page, restyled by zero.css\nFeeds (Home/Subs/Library/Shorts)\nChannel · playlist · comments\nGoogle's chooser and sign-in form", 40, 360, w=380, h=150),
-            node("g3", "group", "Bridge\n__wz.cmd() native → page\nWeTubeZero.post() page → native", 40, 520, w=380, h=110),
+            node("g3", "group", "Bridge\n__wz.cmd() native → page\npost() page → native (WebExtension)", 40, 520, w=380, h=110),
             node(
                 "n1",
                 "note",
@@ -1133,7 +1133,7 @@ PAGES["ui_Screens"] = [
 PAGES["ui_ZeroApp"] = [
     page(
         "Zero — process-wide singletons",
-        meta="ZeroApp.kt — the WebView is created here, not in an Activity",
+        meta="ZeroApp.kt — the engine is created here, not in an Activity",
         h=900,
         nodes=[
             node("s", "start", "ZeroApp.onCreate()", 40, 40, w=280),
@@ -1144,14 +1144,13 @@ PAGES["ui_ZeroApp"] = [
                 "object Zero — all lazy, all main thread\n"
                 "app            the Application, set by init()\n"
                 "settings       SettingsStore(app)\n"
-                "adBlocker      AdBlocker(app)\n"
                 "sponsorBlock   SponsorBlock()\n"
                 "dislike        ReturnYouTubeDislike()\n"
                 "http           StreamResolver.defaultClient()\n"
                 "streams        StreamResolver(http)\n"
                 "downloads      DownloadManager(app, settings)\n"
                 "offline        OfflinePlayer(app)\n"
-                "engine         WebEngine(app, settings, adBlocker,\n"
+                "engine         WebEngine(app, settings,\n"
                 "                 sponsorBlock, dislike, streams,\n"
                 "                 http, downloads)",
                 40,
@@ -1172,9 +1171,9 @@ PAGES["ui_ZeroApp"] = [
             node(
                 "n1",
                 "note",
-                "The WebView belongs to the process, not to an\n"
+                "The engine belongs to the process, not to an\n"
                 "Activity: a foreground playback service can\n"
-                "outlive every Activity, and a WebView an\n"
+                "outlive every Activity, and an engine an\n"
                 "Activity owned would be torn down with it,\n"
                 "taking the audio along.",
                 540,
@@ -1396,7 +1395,7 @@ PAGES["ui_AboutScreen"] = [
                 "How it plays\n"
                 "The real YouTube web app — YouTube's own\n"
                 "JavaScript negotiates the streams\n"
-                "footer: one WebView, created at process\n"
+                "footer: one engine, created at process\n"
                 "start and never destroyed",
                 40,
                 300,
@@ -1719,7 +1718,7 @@ PAGES["ui_MiniPlayer"] = [
             node(
                 "n1",
                 "note",
-                "Settings, Downloads and About park the WebView\n"
+                "Settings, Downloads and About park the engine\n"
                 "offscreen; this is what keeps playback reachable\n"
                 "from them.",
                 540,
@@ -1835,7 +1834,7 @@ PAGES["ui_Thumbs"] = [
                 "one shape of remote image — a public i.ytimg.com JPEG, no\n"
                 "auth, no transforms, no GIF — so two small caches are less\n"
                 "code than a dependency, and the app keeps exactly two\n"
-                "network stacks: Chromium's and this one.",
+                "network stacks: the engine's and this one.",
                 1080,
                 140,
                 w=440,
@@ -2025,7 +2024,7 @@ PAGES["ui_OfflineScreen"] = [
                 w=470,
                 h=190,
             ),
-            node("e", "end", "File plays natively, WebView uninvolved", 940, 740, w=400),
+            node("e", "end", "File plays natively, engine uninvolved", 940, 740, w=400),
             node(
                 "n1",
                 "note",
@@ -2341,7 +2340,7 @@ PAGES["ui_App"] += [
                 "proc",
                 "FirstRunNotice(onAccept)\n"
                 "opaque full-screen Column over the shell\n"
-                "the WebView keeps loading behind it",
+                "the engine keeps loading behind it",
                 520,
                 450,
                 w=380,
@@ -2362,7 +2361,7 @@ PAGES["ui_App"] += [
                 "note",
                 "Drawn OVER the tree, never instead of it: replacing\n"
                 "the tree would drop the single AndroidView, detach\n"
-                "the WebView and kill playback.\n\n"
+                "the engine and kill playback.\n\n"
                 "The flag survives as a fact about the installation,\n"
                 "so a data wipe or \"Reset everything\" brings the\n"
                 "notice back on purpose.",

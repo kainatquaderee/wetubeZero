@@ -1,0 +1,46 @@
+{
+  "manifest_version": 3,
+  "name": "wetubeZero",
+  "version": "1.0",
+  "description": "The page half of wetubeZero, and its request-layer ad blocker.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "wetubezero@wetube.dev"
+    }
+  },
+  "background": {
+    "scripts": [
+      "bg.js"
+    ]
+  },
+  "permissions": [
+    "nativeMessaging",
+    "geckoViewAddons",
+    "webRequest",
+    "webRequestBlocking"
+  ],
+  "host_permissions": [
+    "*://*/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*/*"
+      ],
+      "js": [
+        "relay.js"
+      ],
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "*://*/*"
+      ],
+      "js": [
+        "page.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    }
+  ]
+}

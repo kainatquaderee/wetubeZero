@@ -108,7 +108,6 @@ import dev.wetube.zero.ui.settings.SettingsScreen
 import dev.wetube.zero.ui.theme.ZeroPalette
 import dev.wetube.zero.ui.watch.AudioScreen
 import dev.wetube.zero.ui.watch.WatchOverlay
-import dev.wetube.zero.web.AdBlocker
 import dev.wetube.zero.web.AccountInfo
 import dev.wetube.zero.web.AccountRow
 import dev.wetube.zero.web.ChannelInfo
@@ -127,11 +126,11 @@ enum class ZeroTab(val label: String, val icon: ImageVector, val url: String) {
     YOU("You", Icons.Filled.Person, YOU_URL),
 }
 
-/** What the single WebView is currently being asked to be. */
+/** What the single engine is currently being asked to be. */
 private enum class Surface { BROWSE, CHANNEL, WATCH, FULLSCREEN, MINI, AUDIO, YOU }
 
 /**
- * A page the WebView owns end to end, with no native chrome over it.
+ * A page the engine owns end to end, with no native chrome over it.
  *
  * These are the screens where YouTube's own UI is better than anything we would
  * draw — a vertical short, the comment sheet, the full detail page — so the job
@@ -139,7 +138,7 @@ private enum class Surface { BROWSE, CHANNEL, WATCH, FULLSCREEN, MINI, AUDIO, YO
  */
 private enum class PageScreen { SHORTS, COMMENTS, DETAILS }
 
-/** A native screen drawn over a parked WebView. */
+/** A native screen drawn over a parked engine. */
 private enum class Overlay { ACCOUNTS, DOWNLOADS, ABOUT }
 
 private object Bars {
@@ -153,7 +152,7 @@ private object Bars {
  * The page's own header row is hidden (`wz-channel`), so these two rows are what
  * stands in its place: a bar with the way out, then the channel itself. The tab
  * row that follows is YouTube's own, which is why nothing here draws tabs — see
- * the `wz-channel` rules in wetubezero.js.
+ * the `wz-channel` rules in page.js.
  */
 private object ChannelBars {
     val Top = 52.dp
@@ -175,7 +174,6 @@ fun ZeroRoot(
     settings: SettingsStore,
     downloads: DownloadManager,
     offline: OfflinePlayer,
-    adBlocker: AdBlocker,
     deepLinks: StateFlow<IncomingLink?>,
 ) {
     val app by settings.state.collectAsStateWithLifecycle()
@@ -201,7 +199,7 @@ fun ZeroRoot(
 
     // The shell opens on whatever page [MainActivity] already loaded, rather
     // than always on Home: a start page of "You" would otherwise load the You
-    // page into the WebView and draw the Home bar over it.
+    // page into the engine and draw the Home bar over it.
     val initialTab = remember {
         ZeroTab.entries.firstOrNull { it.url == startPageUrl(app.startPage) } ?: ZeroTab.HOME
     }
@@ -362,7 +360,7 @@ fun ZeroRoot(
                 engine.setMode(PageMode.BROWSE)
                 surface = Surface.BROWSE
                 // Out of the shorts feed, back the way the user came in.
-                if (engine.view.canGoBack()) engine.goBack() else engine.load(HOME_URL)
+                if (engine.canGoBack()) engine.goBack() else engine.load(HOME_URL)
             }
         }
         pageScreen = null
@@ -376,7 +374,7 @@ fun ZeroRoot(
      * it is now on — so this only ever has to go back.
      */
     val leaveChannel: () -> Unit = {
-        if (engine.view.canGoBack()) {
+        if (engine.canGoBack()) {
             engine.goBack()
         } else {
             engine.setMode(PageMode.BROWSE)
@@ -540,7 +538,7 @@ fun ZeroRoot(
                 surface = Surface.BROWSE
                 engine.goBack()
             }
-            engine.view.canGoBack() -> engine.goBack()
+            engine.canGoBack() -> engine.goBack()
             else -> activity?.finish()
         }
     }
@@ -558,7 +556,7 @@ fun ZeroRoot(
         // which is precisely what a 16:9 slot for the whole window does — the
         // video would be the entire viewport. So the engine keeps the window on
         // every screen and the page letterboxes the picture itself (see
-        // `html.wz-watch #movie_player` in wetubezero.js): only the two
+        // `html.wz-watch #movie_player` in page.js): only the two
         // chrome-bearing surfaces inset by our bars, since those bars are the
         // only native pixels the feed must not sit under.
         val inset = Modifier.fillMaxSize().padding(top = Bars.Top, bottom = Bars.Bottom)
@@ -587,7 +585,7 @@ fun ZeroRoot(
         // --- the native layer on top ----------------------------------------
         when {
             // A file we recorded, playing off storage. Covers everything: it is
-            // the one screen the WebView must not be seen behind.
+            // the one screen the engine must not be seen behind.
             offlineItem != null -> OfflineScreen(
                 item = offlineItem,
                 player = offline,
@@ -833,7 +831,7 @@ fun ZeroRoot(
         }
 
         // What this is, before what it shows. Drawn over the shell rather than
-        // instead of it, so the one WebView stays attached and the page keeps
+        // instead of it, so the one engine stays attached and the page keeps
         // loading behind a fresh install's first screen. It is read once: the
         // flag lives in prefs, and only a data wipe or "Reset everything"
         // brings it back.

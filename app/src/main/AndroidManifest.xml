@@ -77,7 +77,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Keeps the process (and therefore the WebView's audio) alive while the
+        <!-- Keeps the process (and therefore the page's audio) alive while the
              app is backgrounded, and carries the media notification. -->
         <service
             android:name=".play.PlaybackService"

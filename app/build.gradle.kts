@@ -25,8 +25,17 @@ android {
         applicationId = "dev.wetube.zero"
         minSdk = 26
         targetSdk = 35
-        versionCode = 3
-        versionName = "0.1.2"
+        versionCode = 4
+        versionName = "0.2.0"
+
+        // GeckoView carries native libraries for four ABIs. This app ships one
+        // universal APK with no split, so without this the package would keep the
+        // 32-bit x86 set too — which no current device or emulator image uses.
+        // Restricting here (rather than splitting) keeps the single-artifact
+        // promise: one file that installs anywhere that matters.
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
     }
 
     // The release key, if there is one. Nothing here fails a build on its own —
@@ -137,10 +146,12 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
 
-    // The engine: a real Chromium WebView rendering the real YouTube web app,
-    // which is what lets YouTube's own JS mint the PO tokens the native player
-    // could not.
-    implementation("androidx.webkit:webkit:1.12.1")
+    // The engine: Firefox's GeckoView rendering the real YouTube web app, which
+    // is what lets YouTube's own JS mint the PO tokens the native player could
+    // not. GeckoView is published by Mozilla and by nobody else, and is pinned to
+    // the release whose own dependencies still resolve against compileSdk 35 (it
+    // asks for androidx.core 1.16.0; 1.17.0 and later require 36).
+    implementation("org.mozilla.geckoview:geckoview:140.0.20250707120347")
 
     // MediaSessionCompat for the lock-screen / headset controls and the media
     // notification the background-playback service posts.
@@ -148,7 +159,7 @@ dependencies {
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
 
-    // The fallback player for the one gesture Chrome refuses: a real player
+    // The fallback player for the one gesture the engine refuses: a real player
     // rather than the framework's MediaPlayer, because the stream it is handed
     // is read from two cursors at once and MediaPlayer's single data source
     // cannot keep up. ExoPlayer opens a connection per reader and buffers.

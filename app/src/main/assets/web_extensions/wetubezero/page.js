@@ -15,9 +15,11 @@
  * it executes (that is how document-start scripts work), so the early part is
  * deliberately kept small.
  *
- * Talks to the host over two channels:
- *   page -> host : WeTubeZero.post(JSON)
- *   host -> page : window.__wz.cmd({cmd, arg})     (returns a JSON value)
+ * Talks to the host through the WebExtension the app bundles, because GeckoView
+ * offers an app neither `evaluateJavascript` nor a Java object in the page:
+ *
+ *   page -> host : post(obj)  ->  window.postMessage  ->  relay.js -> bg.js -> app
+ *   host -> page : a {cmd, argJson} port message -> cmd({cmd, arg})
  *
  * Ported from the Electron prototype's src/webview-preload.js; the feature list
  * and the selectors are the same, the transport is the only thing that changed.
@@ -26,7 +28,8 @@
   'use strict';
 
   if (window.__wz && window.__wz.version === 1) {
-    // Re-injected (old WebView fell back to onPageStarted). Refresh state only.
+    // The same document twice (a re-injected content script). Refresh state
+    // rather than install a second set of listeners.
     try { window.__wz.refresh(); } catch (_) {}
     return;
   }
@@ -48,7 +51,7 @@
   })();
 
   /*
-   * Google's own account pages, loaded in this same WebView on purpose.
+   * Google's own account pages, loaded in this same engine on purpose.
    *
    * The accounts belong to Google, so adding and switching them happens on
    * Google's own HTTPS page rather than by copying cookies around: Google
@@ -60,6 +63,12 @@
    * which is scraped from Google's own server-rendered rows.
    */
   var IS_GOOGLE = /(^|\.)accounts\.google\.com$/.test(location.hostname);
+
+  /*
+   * How long a click inside the mini box is ignored after the host has aimed a
+   * real touch at the player. It mirrors the host's own window, `TAP_GUARD_MS`.
+   */
+  var TAP_GUARD_MS = 1500;
 
   var state = {
     mode: 'BROWSE',
@@ -110,29 +119,79 @@
 
   // ---------------------------------------------------------------- transport
 
-  function bridge() {
-    try { return window.WeTubeZero || null; } catch (_) { return null; }
+  /*
+   * The page half of the bridge. `relay.js`, in the isolated world, is the
+   * other half: it forwards everything here up to the extension's background
+   * and everything the app sends back down again. It announces itself with a
+   * `hello`, and nothing is sent before that hello — a `postMessage` that
+   * arrives before the relay has installed its listener is simply lost, and the
+   * `ready` that starts the session is posted exactly once.
+   */
+  var linked = false;
+  var outbox = [];
+
+  function rawSend(m) {
+    try { window.postMessage({ __wz: 'up', m: m }, '*'); } catch (_) {}
   }
 
   function post(obj) {
     if (!IS_TOP) return;
-    var b = bridge();
-    if (!b || typeof b.post !== 'function') return;
     // The host refuses anything without this, so a frame that somehow reaches
     // the bridge still cannot poison the state.
     obj.top = 1;
-    try { b.post(JSON.stringify(obj)); } catch (_) {}
+    if (linked) rawSend(obj);
+    else outbox.push(obj);
+  }
+
+  function flushOutbox() {
+    if (!outbox.length) return;
+    var held = outbox;
+    outbox = [];
+    for (var i = 0; i < held.length; i++) rawSend(held[i]);
   }
 
   function log(message) {
     post({ type: 'log', message: String(message) });
   }
 
+  /*
+   * The settings the host last pushed.
+   *
+   * The host sends them as a command rather than answering a call, so this is a
+   * cache of the most recent one: it is read at document start to pick up speed,
+   * quality and the rest before the first video exists. It is null until the
+   * host's first push lands, so for a moment the feature state is YouTube's own.
+   */
   function readSettings() {
-    var b = bridge();
-    if (!b || typeof b.getSettings !== 'function') return null;
-    try { return JSON.parse(b.getSettings() || 'null'); } catch (_) { return null; }
+    var raw = window.__wzSettings;
+    if (typeof raw !== 'string') return null;
+    try { return JSON.parse(raw); } catch (_) { return null; }
   }
+
+  function argOf(m) {
+    if (typeof m.argJson !== 'string') return m.argJson === undefined ? null : m.argJson;
+    try { return JSON.parse(m.argJson); } catch (_) { return null; }
+  }
+
+  /*
+   * Down messages: the relay's `hello`, a command, or a reply to one. Installed
+   * before anything can be sent, so no reply is ever missed.
+   */
+  window.addEventListener('message', function (e) {
+    if (e.source !== window) return;
+    var d = e.data;
+    if (!d || d.__wz !== 'down') return;
+    var m = d.m;
+    if (!m || typeof m !== 'object') return;
+    if (m.type === 'hello') {
+      if (!linked) { linked = true; flushOutbox(); }
+      return;
+    }
+    if (m.cmd === 'settings' && typeof m.argJson === 'string') window.__wzSettings = m.argJson;
+    var result = null;
+    try { result = cmd({ cmd: m.cmd, arg: argOf(m) }); } catch (_) {}
+    if (m.id != null) post({ type: 'reply', id: m.id, result: result });
+  }, false);
 
   // ------------------------------------------------------------------- helpers
 
@@ -211,7 +270,7 @@
    * goes to `unstarted`, and the `<video>` is parked wherever a player that
    * never started puts it — above the viewport, inside an `unstarted-mode`
    * player. The reason it never recovers on its own is the interesting part:
-   * Chrome will not let a document start playback until it has felt a real user
+   * The engine will not let a document start playback until it has felt a real user
    * gesture, and the *replacement* document has felt nothing — so YouTube's own
    * "try again" (a reload) arrives with no activation and sits there, dead,
    * however many times it is pressed. Somewhere a real touch has to happen, and
@@ -351,7 +410,7 @@
    * A JavaScript `.click()` is not a user gesture, so YouTube's handlers refuse
    * it — a trusted tap opens the comment sheet, `.click()` does nothing. The
    * measured rect therefore travels back to the host, which dispatches a real
-   * touch through the WebView. Returns "<x>,<y>,<innerWidth>", or ''.
+   * touch through the engine. Returns "<x>,<y>,<innerWidth>", or ''.
    *
    * Everything is hidden with `visibility`, never `display`, so the rects are
    * still measurable while our own layer is the only thing on screen.
@@ -774,7 +833,7 @@
     '  z-index:2147483000 !important}',
 
     /* WATCH — the page becomes the video and nothing else.
-       The host never shrinks this WebView to the picture: YouTube's watch page
+       The host never shrinks the view to the picture: YouTube's watch page
        pauses playback when its viewport collapses under ~260 CSS px, which is
        exactly what a 16:9 window would give it. So the engine keeps the whole
        window, the player is letterboxed here to 16:9 of the width at the top,
@@ -1232,7 +1291,7 @@
    * its `<video>` all survive. That is what makes opening a related video feel
    * like the phone app rather than a web page.
    *
-   * A synthetic click is untrusted, which is exactly right here: Chrome gates
+   * A synthetic click is untrusted, which is exactly right here: the engine gates
    * *activation* on a real gesture — the POST behind a like or a subscribe — but
    * an anchor's own navigation handler has no such check. Playback is a separate
    * problem and the host already solves it: it remembers the id and taps the
@@ -1359,8 +1418,8 @@
     recDispose();
     var v = video();
     if (!v) return recFail('There is no player on this page');
-    if (!v.captureStream) return recFail('This WebView cannot capture the player');
-    if (!window.MediaRecorder) return recFail('This WebView cannot record');
+    if (!v.captureStream) return recFail('This engine cannot capture the player');
+    if (!window.MediaRecorder) return recFail('This engine cannot record');
     // Recording a player that has not loaded anything makes a valid, empty file
     // — worse than an honest error.
     if (!v.currentSrc || v.readyState < 2) return recFail('The player has not loaded anything yet');
@@ -1450,7 +1509,7 @@
   // ----------------------------------------------------------------- commands
 
   function cmd(message) {
-    // Google's own account pages are visited in this WebView too, and none of
+    // Google's own account pages are visited in this engine too, and none of
     // YouTube's treatment belongs on them: a `mode` would add a `wz-*` class to
     // a sign-in form. There is also no player to command there.
     if (!IS_YT) return '';
@@ -1525,6 +1584,14 @@
       // the answer, because a JavaScript `.click()` is not a user gesture and
       // YouTube's handlers refuse it.
       case 'target': return targetRect(String(arg || ''));
+      // The same measurement, for the player itself, and it arms the mini-box
+      // click guard in the same turn: the host's activation tap lands on the
+      // very element whose click expands the box, so the guard has to be true
+      // by then. Returns "<x>,<y>,<innerWidth>", or ''.
+      case 'player':
+        state.tapGuardUntil = Date.now() + TAP_GUARD_MS;
+        var pv = document.getElementById('movie_player') || document.querySelector('video');
+        return pv ? rectOf(pv) : '';
       // The rail's own navigation: click the page's link when it has one, so
       // the document survives; navigate outright when it does not. See openVideo.
       case 'open': return openVideo(String(arg || ''));
@@ -1679,7 +1746,7 @@
     if (best) { try { best.click(); } catch (_) {} }
     // If the sheet ignored it, hide it rather than leave the user staring at a
     // comment list they already left. Cleared again on the next open. Playback
-    // is restarted by the host, which is the only side Chrome lets do it.
+    // is restarted by the host, which is the only side the engine lets do it.
     setTimeout(function () {
       var p = commentsPanel();
       if (p && panelShown(p)) p.style.display = 'none';

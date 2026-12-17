@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicLong
  * Deliberately not an image library: the app draws exactly one shape of remote
  * image (a public `i.ytimg.com` JPEG, no auth, no transforms, no GIF), so a
  * small OkHttp pair of caches is less code than a dependency and keeps the
- * number of network stacks in the app at two — Chromium's and this one.
+ * number of network stacks in the app at two — the engine's and this one.
  *
  * Two cache levels, because they answer different questions. The [LruCache] is
  * this screen's own memory and dies with the process; the file cache under

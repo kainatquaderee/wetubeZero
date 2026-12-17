@@ -14,7 +14,7 @@ import java.io.File
  * The player for a file that is already on the device.
  *
  * A download is only a download if it can be watched, and nothing on the page
- * can open the bytes we wrote: the WebView has no file access to our folder and
+ * can open the bytes we wrote: the browser has no file access to our folder and
  * YouTube's player would have to be handed the file it just recorded. So the
  * saved `.webm` is played here instead, by the same engine the fallback audio
  * uses, reading the one address YouTube's SABR player never names — a path on

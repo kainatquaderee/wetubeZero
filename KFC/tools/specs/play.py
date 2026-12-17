@@ -51,7 +51,7 @@ PAGES["play_PlaybackService"] = [
                 "note",
                 "Android kills a backgrounded process freely;\n"
                 "a foreground service is the only sanctioned\n"
-                "way to keep the WebView's audio alive while\n"
+                "way to keep the engine's audio alive while\n"
                 "the app is not visible.",
                 540,
                 160,
@@ -260,9 +260,9 @@ PAGES["play_NativeAudio"] = [
             node(
                 "n1",
                 "note",
-                "Blink withholds user activation from input while\n"
-                "the page is not visible, so a play pressed on the\n"
-                "notification can never start the WebView's audio.\n"
+                "A hidden page is not granted user activation, so a\n"
+                "play pressed on the notification cannot start the\n"
+                "engine's own audio either way.\n"
                 "The page cannot supply the sound either — it only\n"
                 "ever sees a SABR blob: — so the stream is asked of\n"
                 "YouTube by net/StreamResolver.kt and played live\n"

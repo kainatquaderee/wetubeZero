@@ -15,7 +15,7 @@ const val LIBRARY_URL = "https://m.youtube.com/feed/library"
 const val YOU_URL = "https://m.youtube.com/feed/you"
 
 /**
- * Google's own multi-account pages, opened inside the one WebView.
+ * Google's own multi-account pages, opened inside the one session.
  *
  * The accounts are Google's, not ours: signing in happens on Google's own
  * HTTPS page, so nothing here touches cookies and nothing has to be kept in
@@ -147,7 +147,7 @@ private fun queryValue(query: String?, key: String): String? =
 
 /**
  * Schemes that belong to some other app. Everything http(s) stays inside the
- * WebView so the browse session (and its PO tokens) is never handed off.
+ * browser so the browse session (and its PO tokens) is never handed off.
  */
 fun isExternalUrl(url: String): Boolean {
     val scheme = url.substringBefore(':', "").lowercase()

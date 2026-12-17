@@ -17,14 +17,12 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import okhttp3.OkHttpClient
 
 /**
- * Sound without the page, for the one gesture Chrome will not allow.
+ * Sound without the page, for the one gesture the engine will not allow.
  *
- * Blink withholds *user activation* from input while the page is not visible —
- * measured, not guessed: the same synthetic tap reports `isActive` true in the
- * foreground and false once the app is behind HOME, and a hidden page's
- * `video.play()` is rejected even when it is muted. So a play pressed on the
- * notification or a headset while the app is off-screen can never start the
- * WebView's audio, however the touch is delivered.
+ * A hidden page's `video.play()` is refused: the engine withholds *user
+ * activation* from synthetic input while the page is not visible, so a play
+ * pressed on the notification or a headset while the app is off-screen can
+ * never start the page's audio, however the touch is delivered.
  *
  * The page cannot supply the sound either — it never sees an address, only a
  * SABR-fetched `blob:` — so the stream is asked of YouTube directly by
@@ -34,7 +32,7 @@ import okhttp3.OkHttpClient
  * The bytes are fetched by Media3 over the app's own [OkHttpClient], and that
  * is not a detail. This handset advertises a global IPv6 address on an
  * interface with no IPv6 route, so an HTTP stack that resolves on its own —
- * the framework's, or the WebView's — sits on a dead address until it times
+ * the framework's, or the engine's — sits on a dead address until it times
  * out. The shared client asks for IPv4 first, and keeps its connections.
  *
  * The framework's `MediaPlayer` was tried first and cannot carry this stream:

@@ -254,7 +254,7 @@ def build_index(targets):
             "note",
             "One .kfc per source file, named by path with '/' -> '_'.\n"
             "Every decision labels each exit. Notes stay off the chain.\n"
-            "Engine = the system WebView running the real YouTube web app.",
+            "Engine = GeckoView running the real YouTube web app.",
             40,
             20,
             w=420,
@@ -321,8 +321,8 @@ TITLE_ORDER = {
 TITLE = {
     "core": "URL and id helpers",
     "data": "settings, stores",
-    "web": "WebView engine, bridge, ad blocker",
-    "assets": "scripts injected into the page",
+    "web": "GeckoView engine and the extension bridge",
+    "assets": "the bundled page extension",
     "net": "SponsorBlock, Return YouTube Dislike",
     "play": "background playback, media session",
     "ui": "Compose chrome, watch overlay, screens",

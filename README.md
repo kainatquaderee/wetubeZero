@@ -1,17 +1,17 @@
 # wetubeZero
 
-An Android YouTube client that runs **the real YouTube web app** inside the system
-`WebView`, with every feature of the native `wetube` client ported on top of it and
-a native, minimal shell around it.
+An Android YouTube client that runs **the real YouTube web app** inside a bundled
+Mozilla **GeckoView** engine, with every feature of the native `wetube` client ported
+on top of it and a native, minimal shell around it.
 
-Package `dev.wetube.zero`. One module, one Activity, one WebView that is never
+Package `dev.wetube.zero`. One module, one Activity, one Gecko session that is never
 destroyed.
 
 wetubeZero is **unofficial**: it is not made by YouTube or Google, not endorsed by
 them and not connected to them. Everything it displays — the videos, the account,
-the recommendations — is YouTube's own website, drawn by the browser built into the
-phone. On a fresh install the app says so once, on its first screen, before anything
-else loads.
+the recommendations — is YouTube's own website, drawn by GeckoView, the browser
+engine this app bundles and the same engine Firefox ships. On a fresh install the
+app says so once, on its first screen, before anything else loads.
 
 ---
 
@@ -22,12 +22,17 @@ closing that door: the player response increasingly hands out **SABR-only** stre
 and unsigned URLs that answer `403`, so playback breaks in ways no client fix can
 stay ahead of.
 
-wetubeZero sidesteps the whole problem by loading `m.youtube.com` in a `WebView` and
+wetubeZero sidesteps the whole problem by loading `m.youtube.com` in a **GeckoView**
+— Mozilla's engine, bundled in the APK rather than borrowed from the phone — and
 letting **YouTube's own JavaScript** negotiate the streams. The player gets exactly
 the tokens, ciphers and formats a browser gets, because it *is* the browser player.
 Our code sits on top — ad blocking, SponsorBlock, dislike counts, the transport bar,
 background audio, downloads — instead of underneath, replacing the thing that keeps
 breaking.
+
+Bundling the engine costs most of the APK's size and buys the thing the system
+`WebView` could not: one engine version on every device, chosen by this app rather
+than by whoever shipped the phone.
 
 The cost is that playback state lives in the page, not in Kotlin. Everything in
 `WebEngine` exists to make that boundary invisible: the page tells the host what is
@@ -50,24 +55,29 @@ app/src/main/java/dev/wetube/zero/
   play/PlaybackService.kt  mediaPlayback foreground service + MediaSessionCompat
   play/NativeAudio.kt      the fallback player used when the page cannot keep playing
   play/OfflinePlayer.kt    media3 ExoPlayer for a file saved on the device
-  web/AdBlocker.kt         request-layer blocking
-  web/WebBridge.kt         the @JavascriptInterface the page talks to
-  web/WebEngine.kt         the WebView itself, the command bus, the recorder protocol
+  web/Bridge.kt            the native end of the bridge: the one GeckoRuntime and the
+                           extension's native port
+  web/WebEngine.kt         the Gecko session and its view, the command bus, the recorder protocol
   ui/App.kt                the shell: surfaces, page screens, overlays, mini chrome
   ui/watch/                WatchOverlay, PlayerSheet, AudioScreen
   ui/                      settings, downloads, offline, about, gestures, theme
 app/src/main/assets/
-  wetubezero.js            the script injected at document start
-  adblock_hosts.txt
+  web_extensions/wetubezero/  the bundled WebExtension: the bridge and the ad blocker
+    manifest.json             MV3; the two content scripts, the background script, webRequest
+    page.js                   the page half, injected at document start (MAIN world)
+    relay.js                  the isolated-world relay between the page and the background
+    bg.js                     the background half: the native port and the request-layer ad rules
 KFC/                       the flowcharts (see below)
 docs/                      the project webpage (static, no build step)
 ```
 
 ### The engine outlives the Activity
 
-The `WebView` is created **once**, by `object Zero`, and is never destroyed or
-re-created. Compose only moves and resizes it. `App.kt` has exactly one
-`AndroidView`, and it is never added, removed or replaced — which is why:
+The Gecko runtime is built **once**, in `Application.onCreate`, and only in the
+process that hosts the UI. The session and its view are created **once**, by
+`object Zero`, and are never destroyed or re-created. Compose only moves and resizes
+the view. `App.kt` has exactly one `AndroidView`, and it is never added, removed or
+replaced — which is why:
 
 - rotating the device does not interrupt playback,
 - opening Settings does not unload the video (the engine is parked at `alpha = 0`,
@@ -110,22 +120,34 @@ as little as possible over it.
 
 ### Page ↔ host contract
 
-The page posts up through `@JavascriptInterface` (`WeTubeZero.post(json)`):
-`ready`, `state` (with `kind`), `video` (+ a `shorts` flag), `channel`, `short`,
-`related`, `comments-closed`, `expand`, `sponsor-skip`, `shorts-stall`, `log`, and the
-recorder messages `record-chunk` / `record-idle` / `record-done` / `record-error`.
+The page posts up through the **bundled WebExtension**, because GeckoView gives an
+app neither `evaluateJavascript` nor a Java object to hang in the page — there is no
+`@JavascriptInterface` to talk to. The chain is
+`page.js` (MAIN world) → `window.postMessage` → `relay.js` (isolated) → `bg.js` →
+the native port → `Bridge` → `WebEngine`. A message carried down takes the same path
+in reverse, and `Bridge` is deliberately dumb: the encoding of a message is
+`WebEngine`'s business, not its own.
+
+The page posts up: `ready`, `state` (with `kind`), `video` (+ a `shorts` flag),
+`channel`, `short`, `account`, `accounts`, `google`, `related`, `comments-closed`,
+`expand`, `sponsor-skip`, `shorts-stall`, `blocked`, `log`, and the recorder messages
+`record-chunk` / `record-idle` / `record-done` / `record-error`. Two of those are
+answers rather than news: the page replies to `target` and `player` with a
+`reply` carrying a rectangle the host has to touch.
 
 The host pushes down through `window.__wz.cmd({cmd, arg})`:
 `mode`, `settings`, `playpause`, `play`, `pause`, `next`, `prev`, `seek`, `seekBy`,
 `speed`, `normalSpeed`, `faster`, `slower`, `quality`, `audioOnly`, `bgAudio`,
 `captions`, `theater`/`rotate`, `fullscreen`, `pip`, `sponsor`, `dislikes`,
 `related`, `comments`, `open`, `target`, `navigate`, `back`, `forward`, `reload`, and
-`recordStart` / `recordStop` / `recordPull`.
+`recordStart` / `recordStop` / `recordPull`. The ad-block switch is the one command
+that does not reach the page at all: it is marked `ctl` and stops in `bg.js`.
 
-The bridge is **top-frame only**: the page script posts only when it is the top
-frame and stamps each message `top=1`, and `WebBridge` rejects anything without it.
-Without that guard the embedded player frames answer too, and YouTube treats the
-resulting cross-talk as a bad request.
+The bridge is **top-frame only**: both `relay.js` and the page script post only when
+they are the top frame, the page stamps each message `top=1`, and `WebEngine` rejects
+anything without it (`handle()` returns unless `top == 1`). Without that guard the
+embedded player frames answer too, and YouTube treats the resulting cross-talk as a
+bad request.
 
 Display modes are CSS classes the host sets on `<html>`: `.wz-browse`, `.wz-watch`,
 `.wz-mini`, `.wz-audio`, `.wz-shorts`, plus `html.wz-native` to hide YouTube's own
@@ -136,9 +158,11 @@ transport when ours is on screen.
 YouTube pauses playback when the page is hidden, so three things run at once:
 
 1. the Page Visibility API **and** `document.hasFocus()` are spoofed inside the page,
-2. `webView.onPause()` is never called, and `resumeTimers()` is called instead,
+2. the Gecko session is never taken away from the page while something is playing:
+   `setFocused(false)` when the window leaves the front, but `setActive(true)` stays,
+   because a deactivated session stops running the page altogether,
 3. a `mediaPlayback` foreground service with a `MediaSessionCompat` holds the process
-   (and the `WebView`) alive off-screen.
+   (and the Gecko session) alive off-screen.
 
 The notification is a real MediaStyle notification with play/pause, next/prev and
 seek, wired through the media session back into the engine. Next and Previous are
@@ -152,7 +176,7 @@ YouTube's watch page pauses playback whenever its viewport collapses under rough
 260 CSS px — which is exactly what a fixed 16:9 slot for the whole window does, since
 the video would then be the entire viewport. So the engine keeps the window on every
 surface and the **page letterboxes the picture itself** (`html.wz-watch #movie_player`
-in `wetubezero.js`). Only the two chrome-bearing surfaces inset by our bars.
+in `page.js`). Only the two chrome-bearing surfaces inset by our bars.
 
 ### The activation tap
 
@@ -160,9 +184,11 @@ A native overlay sits over the picture on WATCH, so a tap on the video never rea
 YouTube and, critically, **never grants the user activation** the page needs to start
 playback. When the host asks the page to play and the page is not playing, the engine
 dispatches a synthetic tap at the centre of the player and then a forced `play` — the
-only way to satisfy the gesture requirement from outside the page. On MINI the page
-arms a short **tap guard** in the same evaluation that reads the player rect, so the
-page's own capture-phase click handler cannot mistake that tap for a request to
+only way to satisfy the gesture requirement from outside the page. The tap is a real
+`ACTION_DOWN`/`ACTION_UP` handed to `GeckoView.dispatchTouchEvent`, never a JavaScript
+`.click()`, because a click carries no gesture and the engine refuses it. On MINI the
+page arms a short **tap guard** in the same evaluation that reads the player rect, so
+the page's own capture-phase click handler cannot mistake that tap for a request to
 expand.
 
 ### The rail hop, and why thumbnails are cached
@@ -171,7 +197,7 @@ Tapping a video in the Up-next rail used to be a full `loadUrl` — a whole YouT
 It is now a **hop inside the document**: the host sends `cmd('open', id)`, the page
 clicks its *own* rail anchor for that id, and the document, its router and its
 `<video>` all survive. A synthetic `anchor.click()` is untrusted, which is exactly
-right here: Chrome gates *activation* (the POST behind a like or a subscribe) on a real
+right here: the engine gates *activation* (the POST behind a like or a subscribe) on a real
 gesture, but an anchor's own navigation handler has no such check. It does **not**
 autoplay, so the host remembers the id (`pendingPlayId`) and makes the activation tap
 itself once the page reports the new video. The host falls back to a plain `loadUrl`
@@ -192,7 +218,7 @@ nothing at all. So the page answers `cmd('target', name)` (`TARGETS` includes
 `subscribe`, `channel`, `like`, `dislike`, `share`, `more` and the `shorts-*`
 variants) with the control's centre and the CSS width; `WebEngine.tap` scales the
 coordinate by `view.width / cssWidth` and dispatches a real `ACTION_DOWN`/`ACTION_UP`
-through the WebView.
+through the Gecko view.
 
 Our overlay stands where YouTube's own controls live, so a tap at the control's real
 position would land on whatever is painted over it. When a control is covered — or
@@ -234,10 +260,10 @@ second tap cannot be read as "pause the Short I just started".
 
 | `wetube` feature | wetubeZero |
 | --- | --- |
-| Ad blocking | Request layer (host list + YouTube's own ad paths, answered with an empty `200`, never `null`) plus cosmetic CSS |
+| Ad blocking | Request layer (`bg.js` cancels the request outright — host list + YouTube's own ad paths) plus cosmetic CSS and auto-skip in the page |
 | SponsorBlock | Fetched in Kotlin, segments pushed into the page, which skips them |
 | Return YouTube Dislike | Fetched in Kotlin, drawn by our transport bar; YouTube's own bar is hidden |
-| Background playback | Foreground service + visibility spoof + `resumeTimers()` |
+| Background playback | Foreground service + visibility spoof + the Gecko session kept active |
 | Audio-only mode | Page hides the picture, host draws a music screen |
 | Audio-only **in background** | Same, and the picture stays down when the screen goes off |
 | Fullscreen | Landscape, system bars hidden, picture filling the width |
@@ -324,8 +350,10 @@ letterboxed into 16:9, because a Short is not a video.
 ```
 
 Min SDK 26, target/compile SDK 35, JDK 17. A single, universal debug APK — there is no
-ABI split. `assembleDebug`, `lintDebug` and the unit tests need no signing material at
-all.
+ABI split. Bundling the engine is why that APK is around half a gigabyte; the engine is
+`org.mozilla.geckoview:geckoview:140.0.20250707120347`, fetched only from
+`https://maven.mozilla.org/maven2/`. `assembleDebug`, `lintDebug` and the unit tests need
+no signing material at all.
 
 Release builds are signed or they do not happen. `assembleRelease` reads
 `keystore.properties` (git-ignored) or the `WETUBE_KEYSTORE_PATH` /
@@ -344,7 +372,7 @@ asserts the packaged manifest against the workflow's `WETUBE_VERSION_*` values, 
 Pushing a `v*` tag is the whole release:
 
 ```sh
-git tag v0.1.2 && git push origin v0.1.2
+git tag v0.2.0 && git push origin v0.2.0
 ```
 
 The `android` job builds and verifies both APKs; the `publish` job (the only job with
