@@ -62,7 +62,7 @@
           <li>minSdk 26</li>
           <li>one Gecko session, never destroyed</li>
           <li>no servers of ours</li>
-          <li>WebM downloads</li>
+          <li>real MP4 downloads</li>
           <li>Compose shell</li>
           <li>busybox-free, 0 telemetry</li>
         </ul>
@@ -229,7 +229,7 @@
         </div>
         <div class="card">
           <h3>Downloads</h3>
-          <p>The page records the player it is already running — YouTube's streams cannot be fetched off the device any other way — and the bytes are saved as WebM: video with sound, or audio on its own.</p>
+          <p>The addresses YouTube mints are fetched directly and muxed on the device: picture and sound into one MP4, or the sound alone as M4A. Not a screen recording, and the video does not have to be playing.</p>
         </div>
         <div class="card">
           <h3>Offline playback</h3>
@@ -306,12 +306,12 @@
           <figcaption><b>Comments</b><span>YouTube's own sheet on a screen of its own: read, sort, like, reply.</span></figcaption>
         </figure>
         <figure>
-          <div class="shot"><img loading="lazy" src="img/downloads.jpg" width="560" height="1244" alt="Downloads with an in-progress recording"></div>
-          <figcaption><b>Recording</b><span>A download is a recording of the player, written to disk chunk by chunk, with a limit you set.</span></figcaption>
+          <div class="shot"><img loading="lazy" src="img/downloads.jpg" width="560" height="1244" alt="Downloads with one file part-way through"></div>
+          <figcaption><b>Downloading</b><span>A real fetch, back-pressured to disk, with a size limit you set.</span></figcaption>
         </figure>
         <figure>
           <div class="shot"><img loading="lazy" src="img/saved.jpg" width="560" height="1244" alt="Saved files list"></div>
-          <figcaption><b>Saved</b><span>Audio and video kept apart — <code class="inline">.audio.webm</code> and <code class="inline">.video.webm</code> — and playable in one tap.</span></figcaption>
+          <figcaption><b>Saved</b><span>One <code class="inline">.mp4</code> per video or one <code class="inline">.m4a</code> for sound alone, playable in one tap.</span></figcaption>
         </figure>
         <figure>
           <div class="shot"><img loading="lazy" src="img/offline.jpg" width="560" height="1244" alt="Offline playback of a saved video"></div>
@@ -333,30 +333,31 @@
   <section>
     <div class="wrap">
       <div class="kicker">Downloads, honestly</div>
-      <h2>YouTube serves no downloadable file. So a download is a recording.</h2>
+      <h2>YouTube mints the addresses; the device fetches them and muxes a real MP4.</h2>
       <p class="section-lede">
-        A minted InnerTube URL needs a PO-token we cannot produce; the Android client
-        answers with no formats at all; the iOS client's audio track 403s; and SABR replay
-        would mean writing a second protocol client. Rather than pretend, the app records
-        the player it is already running.
+        A video's picture and sound are asked for the way the iOS client asks for them, and
+        the answers arrive as ordinary HTTP files — so a download is a fetch, not a
+        screen recording. Byte ranges are pulled straight to disk, picture and sound are
+        joined into one <code class="inline">.mp4</code> (or the sound alone as
+        <code class="inline">.m4a</code>), and the video does not have to be playing.
       </p>
 
       <div class="split">
         <div class="card good">
           <span class="tag">what you get</span>
           <ul class="plain yes">
-            <li>A <b>real file</b> on your device, with no ffmpeg, no server and no third party involved.</li>
+            <li>A <b>real MP4</b> on your device, with no ffmpeg, no server and no third party involved.</li>
             <li><b>Video with sound, or audio alone</b>, chosen before it starts.</li>
-            <li>A file that <b>plays offline</b> in the built-in native player.</li>
-            <li>Playback is <b>never interrupted</b>: the recording watches the stream you are already watching.</li>
+            <li>A file that <b>plays offline</b> in the built-in native player, seek bar and all.</li>
+            <li><b>Nothing is interrupted</b>: the fetch runs beside whatever you are watching, and it survives leaving the app.</li>
           </ul>
         </div>
         <div class="card warn">
           <span class="tag">what it costs</span>
           <ul class="plain no">
-            <li>It <b>takes as long as the video runs</b>, because it is a recording.</li>
-            <li>It lands as <b>WebM, not MP4</b> — VP8/Opus.</li>
-            <li>It catches <b>the picture the page is showing</b>, so there are no studio formats beyond what the player itself offers.</li>
+            <li><b>Up to 1080p</b> — that is the best YouTube mints to a session like ours.</li>
+            <li><b>Some videos stop partway.</b> YouTube answers the first stretch of a file and then refuses every address for the rest; the app says how far it got instead of saving half a video.</li>
+            <li><b>Signing in does not change it</b> — the app has no way to read a browser session's cookies, so downloads are always made signed out.</li>
             <li>The app says all of this on its About screen, in the same words.</li>
           </ul>
         </div>

@@ -122,7 +122,7 @@ internal fun PlayerSheet(
             SettingGroup(title = "Save offline") {
                 SettingRow(
                     title = "Video",
-                    subtitle = "WebM · recorded as it plays",
+                    subtitle = "MP4 · downloaded, not recorded",
                     onClick = { onDownload(DownloadKind.VIDEO) },
                 ) {
                     Icon(
@@ -135,7 +135,7 @@ internal fun PlayerSheet(
                 RowDivider()
                 SettingRow(
                     title = "Audio",
-                    subtitle = "Opus WebM · recorded as it plays",
+                    subtitle = "M4A · downloaded, not recorded",
                     onClick = { onDownload(DownloadKind.AUDIO) },
                 ) {
                     Icon(

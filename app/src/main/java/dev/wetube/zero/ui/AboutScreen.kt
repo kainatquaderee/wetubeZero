@@ -37,9 +37,9 @@ private val FEATURES = listOf(
         "picture down.",
     "Quality + captions" to "Set through the page's own player, so the choice sticks " +
         "across videos.",
-    "Downloads" to "The page records the player it is already running — YouTube's " +
-        "streams cannot be fetched off the device any other way — and the bytes are " +
-        "saved as WebM: video with sound, or audio on its own.",
+    "Downloads" to "The addresses YouTube mints for the video are fetched directly and " +
+        "muxed on the device: picture and sound into one MP4, or the sound alone as M4A. " +
+        "Not a screen recording — nothing about it needs the video to be playing.",
     "Offline playback" to "A saved file plays in a native media3 player, so it works with " +
         "no network and does not touch the browser.",
     "Deep links" to "A tapped YouTube link offers wetubeZero in the chooser — set it " +
@@ -51,11 +51,11 @@ private val GAPS = listOf(
     "Invidious / Piped backends — the phone app's alternate sources are not wired in.",
     "Watch-history and playlist sync — nothing leaves the device.",
     "Subscription import — you sign in to YouTube inside the app's own browser instead.",
-    "YouTube serves no downloadable file. A download here is a recording of the video as " +
-        "it plays, so it takes as long as the video runs and lands as WebM; YouTube's " +
-        "freshly signed stream URLs answer 403 to anything but its own player.",
-    "Studio-quality formats beyond what the page offers — the recorder catches the " +
-        "picture the page is actually showing.",
+    "Some videos stop partway — YouTube answers the first stretch of a file and then " +
+        "refuses every address for the rest, whatever we ask it for. The row says how " +
+        "far it got instead of saving half a video.",
+    "Studio-quality formats beyond 1080p — YouTube only mints what it would give a " +
+        "browser session.",
 )
 
 /**

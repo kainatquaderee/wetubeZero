@@ -6,11 +6,9 @@ import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.util.Base64
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
-import android.view.View
 import android.view.ViewGroup
 import dev.wetube.zero.core.isExternalUrl
 import org.mozilla.geckoview.AllowOrDeny
@@ -28,24 +26,22 @@ import dev.wetube.zero.data.SettingsStore
 import dev.wetube.zero.net.ReturnYouTubeDislike
 import dev.wetube.zero.net.SponsorBlock
 import dev.wetube.zero.net.StreamResolver
-import dev.wetube.zero.play.NativeAudio
+import dev.wetube.zero.net.StreamSaver
 import dev.wetube.zero.play.PlaybackService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 import okhttp3.OkHttpClient
 import org.json.JSONObject
+import java.io.File
 import java.util.ArrayDeque
 
 /** Which costume the single page is wearing. */
@@ -363,16 +359,14 @@ class WebEngine(
     private var nextRequestId = 1
 
     /**
-     * The page's answer to a `recordPull`. One reply per pull, so the channel
-     * doubles as the recorder's back-pressure.
+     * The download that is running, if any.
+     *
+     * One at a time: a second row would be a second fetch of the same kind, and
+     * the phone is a worse place for that than a desk is. A job rather than a
+     * flag because the fetch is asynchronous and cancellable — stopping a row
+     * has to stop the transfer, not just hide it.
      */
-    private val recReply = Channel<JSONObject>(Channel.BUFFERED)
-
-    /** True from the moment a recording is asked for until it has ended. */
-    @Volatile
-    private var recording = false
-
-    private var recJob: Job? = null
+    private var downloadJob: Job? = null
 
     /**
      * Set while no Activity is showing the page.
@@ -392,65 +386,14 @@ class WebEngine(
      *
      * The page navigates itself, but with no window in front it cannot start
      * what it lands on, and a "playing" notification over silence is a lie. The
-     * id is remembered so the new track can be handed to the fallback the moment
-     * the page reports it. See [startResumedTrack].
+     * id is remembered so the new track is given a play the moment the page
+     * reports it. See [startResumedTrack].
      */
     private var resumeTrack: String? = null
     private var resumeTrackUntil = 0L
 
     /** When the page is given its own chance to start the track it landed on. */
     private var resumeSettleAt = 0L
-
-    /**
-     * A background play request the page is being given first refusal on.
-     *
-     * The touch trick is not a foreground-only trick: the engine is alive with
-     * the host stopped, so a touch dispatched through it still grants the page
-     * activation. This generation invalidates the delayed fallback when a newer
-     * request (or a pause) arrives. See [requestPlay].
-     */
-    private var bgPlayGen = 0
-
-    /** The fallback player, for playback the page is not allowed to start. */
-    private val audio = NativeAudio(context, http)
-
-    /**
-     * A stream URL kept from the foreground, and the video it belongs to.
-     *
-     * Minting one takes eleven seconds on this device when it is done from the
-     * background — the app's HTTP client has no connection yet and setting one
-     * up turns out to be the whole cost. So it is asked for once, while the
-     * video is playing in front of the user, and the notification gets an
-     * answer it can act on immediately. See [warmAudio] and [requestPlay].
-     */
-    private var warmFor: String = ""
-    private var warmUrl: String? = null
-
-    /** What the CDN is told when we fetch from it, here or in [NativeAudio]. */
-    private val streamHeaders = mapOf("User-Agent" to MOBILE_UA, "Referer" to REFERER)
-
-    /**
-     * Carries the fallback's clock into the UI and the notification. The page
-     * reports itself paused once a second while the fallback plays, so without
-     * this the progress bar would stand still and the button would flip back.
-     */
-    private val ticker = object : Runnable {
-        override fun run() {
-            if (!audio.active) {
-                ticking = false
-                return
-            }
-            val duration = audio.durationMs
-            _player.value = _player.value.copy(
-                positionMs = if (audio.ready) audio.positionMs else _player.value.positionMs,
-                durationMs = if (duration > 0L) duration else _player.value.durationMs,
-                playing = true,
-            )
-            publishNow()
-            main.postDelayed(this, TICK_MS)
-        }
-    }
-    private var ticking = false
 
     /** The one Gecko session the app ever draws. Built with the view, never replaced. */
     private lateinit var session: GeckoSession
@@ -472,15 +415,6 @@ class WebEngine(
         scope.launch {
             settings.state.collect { pushSettings() }
         }
-        audio.onEnded = { onNativeEnded() }
-        audio.onError = { message ->
-            Log.w(TAG, "native audio: $message")
-            dropNative()
-            // Hand the request back to the page; it may have a gesture by now.
-            cmd("play")
-        }
-        // A call, or another player taking over. The user asks for it again.
-        audio.onFocusLost = { requestPause() }
     }
 
     // ------------------------------------------------------------------ setup
@@ -642,9 +576,6 @@ class WebEngine(
         session.setActive(true)
         session.setFocused(true)
         cmd("bgAudio", "false")
-        // The window is visible again, which is the only state in which the page
-        // is allowed to start playback — but not for a frame or two yet.
-        if (audio.active) main.postDelayed({ handBackFromNative(0) }, HANDBACK_DELAY_MS)
     }
 
     /**
@@ -679,99 +610,20 @@ class WebEngine(
      * A play request from something that is not the window: the notification,
      * a headset button, the lock screen, a car.
      *
-     * In front of the user this is the ordinary page command, and the touch gate
-     * in [cmd] supplies the gesture the engine wants. Off-screen the page is asked
-     * first too: the engine is alive while the host is stopped, so a touch
-     * dispatched through it still grants activation and YouTube's own player
-     * starts the track. The native fallback only picks up the silence — the CDN
-     * throttles those URLs to a fraction of a track, so it is the worse of the
-     * two answers, and it is used last rather than first.
+     * The page answers it either way. Off-screen the engine is alive with the
+     * host stopped, so a touch dispatched through it still grants activation
+     * and YouTube's own player starts the track — there is no second player to
+     * fall back to, because it could not carry the stream.
      */
     fun requestPlay() {
-        if (audio.active) return
-        val state = _player.value
-        if (state.playing || !hostStopped || !settings.current.backgroundPlayback) {
-            cmd("play")
-            return
-        }
-        if (!state.hasVideo || state.adPlaying) {
-            cmd("play")
-            return
-        }
         cmd("play")
-        val gen = ++bgPlayGen
-        main.postDelayed({
-            if (gen != bgPlayGen) return@postDelayed
-            if (_player.value.playing || audio.active) return@postDelayed
-            if (!hostStopped || _player.value.videoId != state.videoId) return@postDelayed
-            startNativeFallback(state)
-        }, BG_PLAY_GRACE_MS)
-    }
-
-    /** The answer of last resort: the page would not start it, so we do. */
-    private fun startNativeFallback(state: PlayerState) {
-        val warm = warmUrl.takeIf { warmFor == state.videoId && streams.fresh(it) }
-        if (warm != null) {
-            startNative(warm)
-            return
-        }
-        // Asked of YouTube at the moment of the tap: these URLs expire, so one
-        // resolved on the way into the background is already stale.
-        requestAudio(state.videoId) { url ->
-            if (url == null || !hostStopped || _player.value.videoId != state.videoId) {
-                cmd("play")
-                return@requestAudio
-            }
-            startNative(url)
-        }
-    }
-
-    /**
-     * Ask for the audio while the video is still playing in front of the user,
-     * once per video.
-     *
-     * This is the difference between a notification tap that resumes and one
-     * that does nothing visibly for eleven seconds: the mint itself is quick,
-     * but from the background the connection has to be built first. Doing it in
-     * the foreground is invisible — the page is already making that request for
-     * itself — and it leaves [warmUrl] ready.
-     */
-    private fun warmAudio(videoId: String) {
-        // `warmFor` marks the video we are asking about, not the one we have an
-        // answer for: the page reports its state every second, and without this
-        // the mint started afresh on every tick.
-        if (warmFor == videoId) return
-        warmFor = videoId
-        warmUrl = null
-        scope.launch {
-            val url = runCatching { streams.audio(videoId) }
-                .onFailure { Log.w(TAG, "warm audio for $videoId threw", it) }
-                .getOrNull()
-            if (warmFor != videoId) return@launch
-            warmUrl = url
-            // Half of what a resume in the background costs is a connection
-            // that does not exist yet. Here there is time to build one.
-            if (url != null) withContext(Dispatchers.IO) { audio.prime(url, streamHeaders) }
-        }
     }
 
     fun requestPause() {
         // The user has said stop; a Next still on its way must not undo it.
         resumeTrack = null
         resumeSettleAt = 0L
-        bgPlayGen++
-        if (!audio.active) {
-            cmd("pause")
-            return
-        }
-        val positionMs = audio.positionMs
-        dropNative()
-        // The page keeps the clock while the fallback rests, or the seek bar
-        // would snap back to wherever the page was paused an hour ago.
-        _player.value = _player.value.copy(playing = false, positionMs = positionMs)
-        cmd("seek", seconds(positionMs))
         cmd("pause")
-        publishNow()
     }
 
     fun togglePlayback() {
@@ -779,27 +631,15 @@ class WebEngine(
     }
 
     fun requestSeek(seconds: Double) {
-        if (!audio.active) {
-            cmd("seek", seconds.toString())
-            return
-        }
-        val positionMs = (seconds * 1000.0).toLong()
-        audio.seekTo(positionMs)
-        _player.value = _player.value.copy(positionMs = positionMs)
-        publishNow()
+        cmd("seek", seconds.toString())
     }
 
     fun requestNext() = skipTo("next")
 
     fun requestPrevious() = skipTo("prev")
 
-    /** Another track: whatever we were feeding belongs to the one that is gone. */
+    /** Another track: the page navigates to it and takes playback with it. */
     private fun skipTo(name: String) {
-        if (audio.active) {
-            dropNative()
-            _player.value = _player.value.copy(playing = false)
-            publishNow()
-        }
         // Off-screen the page will land on the next track and may not start it;
         // the request is remembered for [startResumedTrack].
         if (hostStopped && settings.current.backgroundPlayback) {
@@ -808,80 +648,6 @@ class WebEngine(
             resumeSettleAt = 0L
         }
         cmd(name)
-    }
-
-    private fun startNative(url: String) {
-        val state = _player.value
-        // A stream opened exactly at its own end would finish on the first
-        // buffer; YouTube restarts from the top there, and so do we.
-        val atEnd = state.durationMs > 0L && state.positionMs >= state.durationMs - 1_000L
-        val from = if (atEnd) 0L else state.positionMs
-        val started = audio.start(
-            url = url,
-            fromMs = from,
-            headers = streamHeaders,
-            speed = state.speed,
-        )
-        if (!started) {
-            cmd("play")
-            return
-        }
-        _player.value = state.copy(playing = true, positionMs = from)
-        publishNow()
-        startTicker()
-    }
-
-    private fun onNativeEnded() {
-        val duration = audio.durationMs
-        dropNative()
-        _player.value = _player.value.copy(playing = false, positionMs = duration)
-        cmd("seek", seconds(duration))
-        cmd("pause")
-        publishNow()
-    }
-
-    /**
-     * The window is in front again, so the page can own playback — and can
-     * start it, because input counts as a gesture once the view is genuinely
-     * visible. The fallback is stopped first so the two never overlap; the cost
-     * is a heartbeat of silence.
-     */
-    private fun handBackFromNative(attempt: Int) {
-        if (!audio.active) return
-        // Called from onStart, where the window is still GONE for a frame.
-        if (view.windowVisibility != View.VISIBLE || !view.isShown) {
-            if (attempt < HANDBACK_TRIES) {
-                main.postDelayed({ handBackFromNative(attempt + 1) }, HANDBACK_STEP_MS)
-            }
-            return
-        }
-        val positionMs = audio.positionMs
-        val duration = audio.durationMs
-        val atEnd = duration > 0L && positionMs >= duration - 1_000L
-        val from = if (atEnd) 0L else positionMs
-        dropNative()
-        _player.value = _player.value.copy(playing = false, positionMs = from)
-        cmd("seek", seconds(from))
-        // The gate in `cmd` sees a paused player and taps the page's own player
-        // first, which is the only thing that makes it start on its own.
-        cmd("play")
-        publishNow()
-    }
-
-    private fun startTicker() {
-        if (ticking) return
-        ticking = true
-        main.postDelayed(ticker, TICK_MS)
-    }
-
-    private fun stopTicker() {
-        ticking = false
-        main.removeCallbacks(ticker)
-    }
-
-    private fun dropNative() {
-        audio.stop()
-        stopTicker()
     }
 
     private fun seconds(ms: Long) = (ms / 1000.0).toString()
@@ -1134,8 +900,13 @@ class WebEngine(
         // YouTube's hidden accounts.google.com frame renders a bare
         // "Error 401 (Bad Request)!!1" page, and a state message from it used to
         // replace the real title and reset the position once a second.
-        if (o.optInt("top", 0) != 1) return
-        when (o.optString("type")) {
+        //
+        // The extension's own block counter is the exception: it is minted by
+        // the background script, which has no frame to name, so a plain `top`
+        // gate would drop every one of them and the pill would never move.
+        val type = o.optString("type")
+        if (type != "blocked" && o.optInt("top", 0) != 1) return
+        when (type) {
             "ready" -> onReady()
             "state" -> {
                 applyState(o)
@@ -1165,9 +936,6 @@ class WebEngine(
             "shorts-stall" -> unstickShort(o.optString("videoId"))
             "comments-closed" -> _events.tryEmit(PageEvent.CommentsClosed)
             "expand" -> _events.tryEmit(PageEvent.Expand)
-            // The recorder's answers: one per `recordPull`, consumed by the
-            // loop in beginRecording().
-            "record-chunk", "record-idle", "record-done", "record-error" -> recReply.trySend(o)
             "sponsor-skip" -> {
                 _skips.value += 1
                 _events.tryEmit(PageEvent.Skipped(o.optString("category")))
@@ -1213,13 +981,6 @@ class WebEngine(
         // A fresh document has had no stall dealt with yet.
         stallShortId = ""
         stallTappedAt = 0L
-        // `ready` comes once per document, from the top frame, so it is also the
-        // news that the page which owned a running recording is gone — a reload,
-        // or a full load the app asked for when a related video was tapped. The
-        // recorder died with that document, and this one has none: the loop
-        // would ask for chunks for as long as the app runs and never hear
-        // anything but `record-idle`, leaving the row at "running" for good.
-        abandonRecording("The page moved on while recording")
         // A reload gets a fresh document with fresh classes, and `setMode` will
         // not re-send an unchanged mode — so the mode is pushed again here or
         // the page falls back to BROWSE behind a watch screen.
@@ -1272,22 +1033,10 @@ class WebEngine(
             videoWidth = o.optInt("vw", 0),
             videoHeight = o.optInt("vh", 0),
         )
-        // While the fallback owns playback the page reports itself paused on
-        // every tick; taking that at face value would flip the notification
-        // back to Play once a second and freeze the progress bar.
-        _player.value = if (audio.active) {
-            page.copy(
-                positionMs = if (audio.ready) audio.positionMs else page.positionMs,
-                durationMs = audio.durationMs.takeIf { it > 0L } ?: page.durationMs,
-                playing = true,
-            )
-        } else {
-            page
-        }
+        _player.value = page
 
         if (_player.value.playing && settings.current.backgroundPlayback) {
             PlaybackService.start(context)
-            if (!hostStopped) warmAudio(_player.value.videoId)
         }
         startResumedTrack(page)
         startPendingPlay(page)
@@ -1328,8 +1077,8 @@ class WebEngine(
      * video, and a second one in the same second would toggle the play it just
      * started. A picture that has moved for [HEAL_HEALTHY_MS] has healed itself,
      * so the budget starts again at rung one — and anything that means playback
-     * is fine clears the whole thing: the fallback owning the sound, a video the
-     * user is holding on pause, a different video.
+     * is fine clears the whole thing: a video the user is holding on pause, a
+     * different video.
      */
     private fun healPlayback(page: PlayerState, stalled: Boolean) {
         val now = SystemClock.elapsedRealtime()
@@ -1342,7 +1091,7 @@ class WebEngine(
             return
         }
         val id = page.videoId
-        if (!stalled || id.isEmpty() || audio.active) {
+        if (!stalled || id.isEmpty()) {
             clearHeal()
             return
         }
@@ -1537,10 +1286,9 @@ class WebEngine(
         }
         if (now < resumeSettleAt) return
         resumeSettleAt = 0L
-        // Cleared either way: a track the page started needs no help, and one
-        // the fallback starts is its own from here on.
+        // Cleared either way: a track the page started needs no help.
         resumeTrack = null
-        if (page.playing || audio.active) return
+        if (page.playing) return
         requestPlay()
     }
 
@@ -1548,7 +1296,7 @@ class WebEngine(
     private fun startPendingPlay(page: PlayerState) {
         val id = pendingPlayId ?: return
         if (page.videoId != id) return
-        if (page.playing || audio.active) {
+        if (page.playing) {
             pendingPlayId = null
             return
         }
@@ -1565,8 +1313,6 @@ class WebEngine(
         _events.tryEmit(PageEvent.Video(videoId, title, channel, shorts))
         if (videoId == lastVideoId) return
         lastVideoId = videoId
-        // The page has moved on by itself; the last video's stream is dead.
-        dropNative()
         // The rail on screen belongs to the previous video until the page says
         // otherwise; keeping it would show the wrong list under a new title.
         _related.value = emptyList()
@@ -1595,168 +1341,157 @@ class WebEngine(
         }
     }
 
-    /**
-     * The audio-only stream URL for [videoId], for the fallback player.
-     *
-     * Resolved here rather than in the page because the page has nothing to
-     * give — YouTube's mobile web player is handed its media through SABR, so
-     * its own `streamingData` names no address. See [StreamResolver].
-     */
-    /**
-     * The background-resume path waits on this, so it is worth one line: how
-     * long the mint took, and whether it produced anything. Rare enough not to
-     * matter the rest of the time.
-     */
-    fun requestAudio(videoId: String, onResult: (String?) -> Unit) {
-        scope.launch {
-            val began = SystemClock.elapsedRealtime()
-            val url = runCatching { streams.audio(videoId) }
-                .onFailure { Log.w(TAG, "audio for $videoId threw", it) }
-                .getOrNull()
-            Log.d(TAG, "audio for $videoId in ${SystemClock.elapsedRealtime() - began}ms: ${url?.length ?: 0} bytes")
-            main.post { onResult(url) }
-        }
-    }
-
-    // --------------------------------------------------------------- recording
+    // --------------------------------------------------------------- downloads
 
     /**
-     * Saves [videoId] by recording the page's own player.
+     * Saves [videoId] by fetching the files YouTube minted for it.
      *
-     * There is no stream URL to fetch. YouTube's mobile player is fed through
-     * SABR, so it names no address, and the addresses [StreamResolver] mints are
-     * refused by googlevideo without a proof-of-origin token we cannot produce.
-     * The one thing that certainly has the media is the element already playing
-     * it — so the page records it with `captureStream()` + `MediaRecorder`, and
-     * the bytes are pulled out of it a batch at a time.
-     *
-     * That makes a download real time: a ten-minute video takes ten minutes, and
-     * the picture has to be running for any of it to arrive.
+     * Not a recording, and no longer in real time: the addresses
+     * [StreamResolver] mints are real media files, so a download is a copy that
+     * takes as long as the bytes take. It does not need the picture to be
+     * running either, and navigating away from the page does not stop it —
+     * nothing about it belongs to the document.
      */
     fun startDownload(videoId: String, title: String, kind: DownloadKind) {
         val id = videoId.ifBlank { return }
-        if (recording) {
+        if (downloadJob != null) {
             downloads.reject(id, title, kind, "Another download is already running")
             return
         }
         if (!downloads.begin(id, title, kind)) return
-        if (_player.value.playing) {
-            beginRecording(kind)
-        } else {
-            // A paused element yields no frames and no samples, so the recorder
-            // would write a valid, empty file. Start the picture first —
-            // through the same touch trick every other play goes through — and
-            // let the tap settle before the recorder is attached to it.
-            cmd("play")
-            main.postDelayed({ beginRecording(kind) }, DL_PLAY_SETTLE_MS)
-        }
+        val job = scope.launch { runDownload(id, kind) }
+        downloadJob = job
+        // The row has to be free again the moment the work ends, however it
+        // ended, or a failure would block every download after it.
+        job.invokeOnCompletion { main.post { if (downloadJob === job) downloadJob = null } }
     }
 
-    /**
-     * Ends the recording and keeps what was captured.
-     *
-     * A recording only ends on its own when the video does, so this is the stop
-     * button as much as the finish button: the page flushes its last chunk, the
-     * file is closed where it stands, and the row becomes deletable like any
-     * other.
-     */
-    fun finishDownload() {
-        if (recording) cmd("recordStop")
-    }
+    /** The user stopped the row: the half-fetched files go with it. */
+    fun finishDownload() = cancelDownload()
 
-    /** Ends the recording and throws the partial file away. */
+    /** Ends the running download and throws away what it had written. */
     fun cancelDownload() {
-        if (!recording) return
-        cmd("recordStop")
-        recJob?.cancel()
-        recJob = null
-        recording = false
+        val job = downloadJob ?: return
+        downloadJob = null
+        job.cancel()
         downloads.cancelCurrent()
     }
 
     /**
-     * Ends a run whose page half has gone, keeping what was written.
+     * Fetches what [plan] asks for and hands the result to the manager.
      *
-     * Deliberately not [cancelDownload]: the bytes on disk are a real capture of
-     * a video that really played, so they are closed as a finished file instead
-     * of being deleted.
+     * Every file it makes is a part file beside the target and is deleted on the
+     * way out, whichever way it goes: a cancelled or failed download leaves
+     * nothing behind, and a finished one leaves only the file that was moved
+     * into place.
      */
-    private fun abandonRecording(reason: String) {
-        if (!recording) return
-        recJob?.cancel()
-        recJob = null
-        recording = false
-        if (downloads.bytesWritten > 0L) downloads.complete() else downloads.fail(reason)
-    }
-
-    private fun beginRecording(kind: DownloadKind) {
-        if (recording || !downloads.isRunning) return
-        recording = true
-        // A chunk from an abandoned run would otherwise be written into this
-        // file: the page encodes a batch asynchronously, so a late one can
-        // outlive the recorder it came from.
-        while (recReply.tryReceive().isSuccess) { /* drained */ }
-        recJob = scope.launch {
-            // Set when the page itself ended the recording (`record-done`). Every
-            // other exit — a write error, the size limit, the page going quiet —
-            // leaves the page's MediaRecorder running, and its queue only drains
-            // when this loop pulls. So the run has to tell the page to stop, or
-            // the recorder keeps buffering one-second blobs nothing will ever read.
-            var pageStopped = false
-            try {
-                val which = if (kind == DownloadKind.AUDIO) "audio" else "video"
-                // The page's recordStart() takes the bare kind, and cmd() injects
-                // its argument as raw JS — so it has to arrive quoted.
-                cmdText("recordStart", which)
-                while (true) {
-                    cmd("recordPull")
-                    val reply = withTimeoutOrNull(REC_PULL_TIMEOUT_MS) { recReply.receive() }
-                    if (reply == null) {
-                        // The page went quiet mid-recording: keep whatever
-                        // arrived rather than deleting a real capture.
-                        if (downloads.bytesWritten > 0L) downloads.complete()
-                        else downloads.fail("The page stopped answering")
-                        return@launch
-                    }
-                    when (reply.optString("type")) {
-                        "record-chunk" -> if (!writeChunk(reply.optString("b64"))) return@launch
-                        // An empty batch is normal and is also the delay: the
-                        // page is only asked again so the recorder stays
-                        // back-pressured.
-                        "record-idle" -> delay(REC_IDLE_MS)
-                        "record-done" -> {
-                            pageStopped = true
-                            downloads.complete()
-                            return@launch
-                        }
-                        else -> {
-                            downloads.fail(reply.optString("message").ifBlank { "Recording failed" })
-                            return@launch
-                        }
-                    }
-                }
-            } finally {
-                if (!pageStopped) cmd("recordStop")
-                recording = false
+    private suspend fun runDownload(videoId: String, kind: DownloadKind) {
+        val parts = mutableListOf<File>()
+        try {
+            val plan = plan(videoId, kind)
+            if (plan == null) {
+                downloads.fail("YouTube offered nothing to download")
+                return
             }
+            val stem = ".$videoId.${System.currentTimeMillis()}"
+            var landed = 0L
+            val budget = downloads.limitBytes
+            val files = plan.parts.mapIndexed { index, part ->
+                val file = File(downloads.directory, "$stem.$index.part").also { parts += it }
+                val base = landed
+                // The setting's budget is spent across the whole download, so
+                // each file is only allowed what is left of it. A pair that
+                // spends it all on the picture leaves 1 byte for the sound,
+                // which is a refusal rather than a second full file.
+                val left = if (budget > 0L) (budget - base).coerceAtLeast(1L) else 0L
+                StreamSaver.fetch(http, part.track, file, limitBytes = left, renew = part.renew) { bytes, total ->
+                    downloads.progress(base + bytes, if (total > 0L) base + total else 0L)
+                }
+                landed = base + file.length()
+                file
+            }
+            val result = if (plan.join) {
+                val out = File(downloads.directory, "$stem.out.mp4").also { parts += it }
+                StreamSaver.join(files[0], files[1], out)
+                out
+            } else {
+                files[0]
+            }
+            downloads.complete(result)
+        } catch (c: CancellationException) {
+            downloads.cancelCurrent()
+            throw c
+        } catch (t: Throwable) {
+            Log.w(TAG, "download of $videoId failed", t)
+            downloads.fail(message(t))
+        } finally {
+            parts.forEach { runCatching { it.delete() } }
         }
     }
 
-    /** Writes one batch; false means the run is over and the loop must stop. */
-    private fun writeChunk(b64: String): Boolean {
-        if (b64.isEmpty()) return true
-        val bytes = runCatching { Base64.decode(b64, Base64.DEFAULT) }.getOrNull() ?: return true
-        return downloads.append(bytes, recordFraction())
-    }
-
-    /** How far into the video the recording has got, as the page reports it. */
-    private fun recordFraction(): Float {
-        val state = _player.value
-        return if (state.durationMs > 0L) {
-            (state.positionMs.toFloat() / state.durationMs.toFloat()).coerceIn(0f, 1f)
+    /**
+     * What to tell the user about a download that ended badly.
+     *
+     * The one failure worth naming is YouTube withholding the rest of a file:
+     * it happens per video, it is not the user's fault and retrying will not
+     * change it, so the row says what happened and how far it got instead of
+     * repeating a status code.
+     */
+    private fun message(t: Throwable): String = when (t) {
+        is StreamSaver.Truncated -> if (t.total > 0L) {
+            "YouTube stopped serving this video at ${t.have * 100 / t.total}%"
         } else {
-            -1f
+            "YouTube stopped serving this video partway through"
         }
+        else -> t.message ?: "The download failed"
+    }
+
+    /**
+     * One file to fetch, and how to ask for another address for it.
+     *
+     * [renew] exists because a minted address is only worth so many bytes —
+     * measured on the test device, one served a whole 84 MB file and another
+     * stopped answering after 8 MB however small the range it was asked for.
+     * Asking again is a single player call and costs a few kilobytes, so a file
+     * spread over a handful of addresses is the normal case, not a failure.
+     */
+    private class Part(
+        val track: StreamResolver.Track,
+        val renew: suspend () -> StreamResolver.Track?,
+    )
+
+    /** One download's work: the files to fetch, and whether they need joining. */
+    private class Plan(val parts: List<Part>, val join: Boolean)
+
+    /**
+     * What to fetch for [videoId], or null when YouTube named nothing.
+     *
+     * Above 360p YouTube ships the picture and the sound as two files, so the
+     * answer is normally a pair that [StreamSaver.join] puts back together. The
+     * pair is only taken when the sound is already AAC in MP4, because that
+     * join is a sample copy and nothing else; when either half is missing or in
+     * a container the muxer would have to convert, the single muxed file
+     * YouTube still offers is fetched instead — lower quality, nothing to go
+     * wrong.
+     */
+    private suspend fun plan(videoId: String, kind: DownloadKind): Plan? {
+        if (kind == DownloadKind.AUDIO) {
+            val sound = streams.sound(videoId) ?: return null
+            return Plan(listOf(Part(sound) { streams.sound(videoId) }), join = false)
+        }
+        val picture = streams.picture(videoId)
+        val sound = streams.sound(videoId)
+        if (picture != null && sound != null && sound.mime.startsWith("audio/mp4")) {
+            return Plan(
+                listOf(
+                    Part(picture) { streams.picture(videoId) },
+                    Part(sound) { streams.sound(videoId) },
+                ),
+                join = true,
+            )
+        }
+        val muxed = streams.muxed(videoId) ?: return null
+        return Plan(listOf(Part(muxed) { streams.muxed(videoId) }), join = false)
     }
 
     // -------------------------------------------------------------- delegates
@@ -1910,19 +1645,6 @@ class WebEngine(
          */
         private const val REPLY_TIMEOUT_MS = 2_000L
 
-        /** How often the fallback's own clock is copied into the notification. */
-        private const val TICK_MS = 500L
-
-        /**
-         * Coming back to the foreground is not instantaneous: onStart runs while
-         * the window is still reported GONE, and a page that is not yet visible
-         * cannot start playback. So the hand-back waits, in steps, for the view
-         * to actually be shown.
-         */
-        private const val HANDBACK_DELAY_MS = 150L
-        private const val HANDBACK_STEP_MS = 100L
-        private const val HANDBACK_TRIES = 20
-
         /**
          * How long the page gets to finish with the touch that granted the
          * command its activation, before the command is sent. Its tap handler
@@ -1985,7 +1707,7 @@ class WebEngine(
          *
          * Longer than [AUTOPLAY_MS] because a pre-roll comes first and is not
          * ours to shorten; the page is then given the same patience to start the
-         * track itself before the fallback does it instead.
+         * track itself before one is requested for it.
          */
         private const val RESUME_TRACK_MS = 60_000L
 
@@ -1994,34 +1716,6 @@ class WebEngine(
          * landed on, before the touch goes in for it.
          */
         private const val RESUME_SETTLE_MS = 1_500L
-
-        /**
-         * How long a background play request waits on the page before the
-         * fallback is started. Long enough for the touch to be felt and the
-         * player to come up, short enough that the notification is not silent
-         * through it.
-         */
-        private const val BG_PLAY_GRACE_MS = 2_500L
-
-        /**
-         * How long the page's player is given to come up after the touch that
-         * started it, before the recorder is attached. Capture takes whatever
-         * the element has, and an element that has not begun sampling yet
-         * records silence.
-         */
-        private const val DL_PLAY_SETTLE_MS = 1_400L
-
-        /** How long a `recordPull` may go unanswered before the run is over. */
-        private const val REC_PULL_TIMEOUT_MS = 20_000L
-
-        /** How long to wait before asking an idle recorder for the next batch. */
-        private const val REC_IDLE_MS = 400L
-
-        /**
-         * YouTube's CDN answers the downloader with these headers and answers a
-         * bare framework request with 403 often enough to matter.
-         */
-        private const val REFERER = "https://m.youtube.com/"
 
         /**
          * A plain Chrome-on-Android UA. YouTube sniffs the browser and answers the

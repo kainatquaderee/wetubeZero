@@ -474,335 +474,335 @@ PAGES["web_PageEngine"] = [
             edge("p4", "e"),
         ],
     ),
-    page(
+page(
         "WebEngine.startDownload(videoId, title, kind)",
-        meta="web/WebEngine.kt — a download is a recording, so the picture has to run",
-        h=950,
+        meta="web/WebEngine.kt — a download is a fetch, so nothing about it belongs to the page",
+        h=900,
         nodes=[
             node("s", "start", "startDownload(videoId, title, kind)", 40, 40, w=380),
             node("p1", "proc", "val id = videoId.ifBlank { return }", 40, 170, w=380, h=60),
-            node("d1", "dec", "recording ?", 55, 280, w=240, h=110),
-            node("e0", "end", "downloads.reject(id, title, kind,\n\"Another download is already running\")", 470, 290, w=390, h=80),
-            node("d2", "dec", "downloads.begin(id, title, kind) ?", 55, 440, w=330, h=120),
-            node("e1", "end", "false → row already exists, return", 470, 460, w=350, h=70),
-            node("d3", "dec", "_player.value.playing ?", 55, 620, w=300, h=110),
-            node("p2", "proc", "beginRecording(kind)", 470, 630, w=300, h=60),
+            node("d1", "dec", "downloadJob != null ?", 55, 280, w=320, h=110),
+            node(
+                "e0",
+                "end",
+                'downloads.reject(id, title, kind,\n"Another download is already running")',
+                520,
+                290,
+                w=400,
+                h=80,
+            ),
+            node("d2", "dec", "downloads.begin(id, title, kind) ?", 55, 440, w=340, h=120),
+            node("e1", "end", "false → row already exists, return", 520, 460, w=360, h=70),
+            node("p2", "proc", "job = scope.launch { runDownload(id, kind) }\ndownloadJob = job", 40, 620, w=430, h=70),
             node(
                 "p3",
                 "proc",
-                'cmd("play")\n'
-                "// the same synthetic tap every other play goes through",
-                470,
-                740,
+                "job.invokeOnCompletion {\n"
+                "  main.post { if (downloadJob === job) downloadJob = null }\n"
+                "}",
+                40,
+                730,
+                w=430,
+                h=100,
+            ),
+            node("e2", "end", "The job owns the row from here", 40, 870, w=340),
+            node(
+                "n1",
+                "note",
+                "The addresses StreamResolver mints are real media\n"
+                "files, so this is a copy, not a recording: it takes\n"
+                "as long as the bytes take, the picture does not\n"
+                "have to be running, and navigating away from the\n"
+                "page does not stop it.",
+                640,
+                170,
+                w=400,
+                h=170,
+            ),
+            node(
+                "n2",
+                "note",
+                "The row must be free again the moment the work\n"
+                "ends, however it ended — otherwise one failure\n"
+                "would block every download after it. Hence the\n"
+                "completion hook rather than a line at the end of\n"
+                "the coroutine, which a cancellation would skip.",
+                640,
+                380,
+                w=400,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "e0", "YES — busy"),
+            edge("d1", "d2", "NO"),
+            edge("d2", "e1", "NO"),
+            edge("d2", "p2", "YES"),
+            edge("p2", "p3"),
+            edge("p3", "e2"),
+        ],
+    ),
+    page(
+        "WebEngine.runDownload(videoId, kind) — fetch, join, hand over",
+        meta="web/WebEngine.kt — every part file is deleted on the way out, whichever way it goes",
+        h=1300,
+        nodes=[
+            node("s", "start", "runDownload(videoId, kind)", 40, 40, w=340),
+            node("p0", "proc", "parts = mutableListOf<File>()\ntry { … }", 40, 150, w=380, h=60),
+            node("p1", "proc", "plan = plan(videoId, kind)", 40, 260, w=340, h=60),
+            node("d1", "dec", "plan == null ?", 55, 360, w=240, h=110),
+            node(
+                "e0",
+                "end",
+                'downloads.fail("YouTube offered nothing to\\ndownload")',
+                480,
+                370,
                 w=380,
                 h=80,
             ),
             node(
-                "p4",
+                "p2",
                 "proc",
-                "main.postDelayed({ beginRecording(kind) }, DL_PLAY_SETTLE_MS = 1_400L)",
-                470,
-                860,
-                w=440,
+                "stem = \".$videoId.${System.currentTimeMillis()}\"\n"
+                "budget = downloads.limitBytes",
+                40,
+                520,
+                w=430,
                 h=70,
             ),
-            node("e2", "end", "recorder attached to a running picture", 940, 630, w=390, h=70),
             node(
-                "n1",
-                "note",
-                "There is no URL to fetch: the mobile player is\n"
-                "fed through SABR, so it names no address, and\n"
-                "the addresses StreamResolver mints are refused\n"
-                "by googlevideo without a proof-of-origin token\n"
-                "we cannot produce. The only thing that certainly\n"
-                "has the media is the element already playing it.",
-                940,
-                170,
-                w=400,
-                h=170,
-            ),
-            node(
-                "n2",
-                "note",
-                "A paused element yields no frames and no samples,\n"
-                "so the recorder would write a valid, empty file —\n"
-                "worse than an honest error. Hence the play tap and\n"
-                "the settle delay before anything is attached.",
-                940,
-                360,
-                w=400,
-                h=150,
-            ),
-        ],
-        edges=[
-            edge("s", "p1"),
-            edge("p1", "d1"),
-            edge("d1", "e0", "YES"),
-            edge("d1", "d2", "NO"),
-            edge("d2", "e1", "NO"),
-            edge("d2", "d3", "YES"),
-            edge("d3", "p2", "YES — already running"),
-            edge("d3", "p3", "NO — paused"),
-            edge("p3", "p4"),
-            edge("p4", "p2"),
-            edge("p2", "e2"),
-        ],
-    ),
-    page(
-        "beginRecording(kind) — the host side of the recorder",
-        meta="web/WebEngine.kt — the page records, this coroutine pulls",
-        h=1000,
-        nodes=[
-            node("s", "start", "beginRecording(kind)", 40, 40, w=320),
-            node("d0", "dec", "recording || !downloads.isRunning ?", 55, 170, w=330, h=120),
-            node("e0", "end", "return — nothing to do", 470, 180, w=270),
-            node("p1", "proc", "recording = true", 40, 340, w=260, h=60),
-            node(
-                "p2",
+                "p3",
                 "proc",
-                "while (recReply.tryReceive().isSuccess) { }\n"
-                "// drain — a chunk from an abandoned run is encoded\n"
-                "// asynchronously and can outlive its recorder",
+                "for each part:\n"
+                "  file = \"$stem.$index.part\"\n"
+                "  left = budget > 0 ? (budget − landed) ≥ 1 : 0\n"
+                "  StreamSaver.fetch(…, limitBytes = left,\n"
+                "                    renew = part.renew) { progress }",
                 40,
-                450,
-                w=430,
-                h=110,
+                630,
+                w=450,
+                h=130,
             ),
-            node("p3", "proc", "recJob = scope.launch {\n  var pageStopped = false", 40, 610, w=430, h=70),
+            node("d2", "dec", "plan.join ?", 55, 810, w=240, h=110),
             node(
                 "p4",
                 "proc",
-                'val which = if (kind == AUDIO) "audio" else "video"\n'
-                'cmdText("recordStart", which)   // cmd() injects raw JS,\n'
-                "                               // so the arg arrives quoted",
-                40,
-                730,
-                w=430,
-                h=110,
-            ),
-            node("e1", "end", "→ the pull loop", 40, 890, w=250),
-            node(
-                "n1",
-                "note",
-                "One reply per pull: the host asks for the next batch\n"
-                "only once it has written the previous one, so a slow\n"
-                "disk throttles the page instead of growing a queue\n"
-                "in memory.",
-                540,
-                340,
-                w=400,
-                h=150,
-            ),
-        ],
-        edges=[
-            edge("s", "d0"),
-            edge("d0", "e0", "YES"),
-            edge("d0", "p1", "NO"),
-            edge("p1", "p2"),
-            edge("p2", "p3"),
-            edge("p3", "p4"),
-            edge("p4", "e1"),
-        ],
-    ),
-    page(
-        "the pull loop — record-chunk / -idle / -done / -error",
-        meta="web/WebEngine.kt — the loop starts the page's recorder and writes whatever it hands back",
-        h=1250,
-        nodes=[
-            node("s", "start", "loop: cmd(\"recordPull\")", 40, 40, w=340),
-            node(
-                "p1",
-                "proc",
-                "reply = withTimeoutOrNull(REC_PULL_TIMEOUT_MS = 20_000L)\n"
-                "          { recReply.receive() }",
-                40,
-                160,
-                w=430,
-                h=90,
-            ),
-            node("d1", "dec", "reply == null ?", 55, 300, w=250, h=110),
-            node("d2", "dec", "downloads.bytesWritten > 0L ?", 470, 290, w=310, h=110),
-            node("e1", "end", "downloads.complete()\nkeep the real capture", 900, 200, w=330, h=80),
-            node("e2", "end", "downloads.fail(\"The page stopped answering\")", 900, 320, w=400, h=80),
-            node("d3", "dec", "reply.type ?", 55, 480, w=280, h=200),
-            node(
-                "p2",
-                "proc",
-                "record-chunk\n"
-                "  writeChunk(reply.b64)",
-                470,
-                430,
-                w=340,
+                "out = \"$stem.out.mp4\"\nStreamSaver.join(files[0], files[1], out)",
+                480,
+                810,
+                w=410,
                 h=80,
             ),
-            node("p3", "proc", "record-idle\n  delay(REC_IDLE_MS = 400L)", 470, 550, w=340, h=80),
-            node(
-                "p4",
-                "proc",
-                "record-done\n"
-                "  pageStopped = true\n"
-                "  downloads.complete()",
-                470,
-                670,
-                w=340,
-                h=100,
-            ),
-            node(
-                "p5",
-                "proc",
-                "anything else (record-error)\n"
-                "  downloads.fail(message ?: \"Recording failed\")",
-                470,
-                810,
-                w=400,
-                h=100,
-            ),
+            node("p5", "proc", "downloads.complete(result)", 980, 700, w=340, h=60),
+            node("e1", "end", "Row DONE", 980, 800, w=200),
             node(
                 "p6",
                 "proc",
-                "writeChunk(b64) → false stops the loop:\n"
-                "Base64.decode(b64) → downloads.append(\n"
-                "  bytes, recordFraction())\n"
-                "recordFraction() = positionMs / durationMs\n"
-                "  coerced to 0..1, or -1 when duration is unknown",
-                900,
-                430,
-                w=430,
-                h=170,
+                "catch CancellationException\n"
+                "  downloads.cancelCurrent(); throw c",
+                40,
+                980,
+                w=400,
+                h=90,
             ),
             node(
                 "p7",
                 "proc",
-                "finally {\n"
-                "  if (!pageStopped) cmd(\"recordStop\")\n"
-                "  recording = false\n"
-                "}",
-                900,
-                640,
-                w=430,
-                h=110,
+                "catch Throwable\n"
+                '  Log.w(TAG, "download of $videoId failed", t)\n'
+                "  downloads.fail(message(t))",
+                40,
+                1100,
+                w=420,
+                h=100,
             ),
-            node("e3", "end", "job ends, row settled", 900, 800, w=280),
+            node(
+                "p8",
+                "proc",
+                "finally { parts.forEach { it.delete() } }",
+                560,
+                1100,
+                w=380,
+                h=60,
+            ),
+            node("e2", "end", "No part file survives", 560, 1190, w=300),
             node(
                 "n1",
                 "note",
-                "pageStopped is set only by record-done. Every other\n"
-                "exit leaves the page's MediaRecorder running, and\n"
-                "its queue only drains when this loop pulls — so the\n"
-                "run must tell the page to stop, or the recorder\n"
-                "keeps buffering one-second blobs nothing will read.",
+                "The budget is the whole download's, not one\n"
+                "file's: a pair that spends it all on the picture\n"
+                "leaves 1 byte for the sound, which is a refusal.\n"
+                "The transfer is handed the number per file and\n"
+                "stops the moment it is crossed, so the limit is\n"
+                "real where the bytes are rather than a red row\n"
+                "painted over a file that keeps arriving.",
+                980,
+                150,
+                w=430,
+                h=200,
+            ),
+            node(
+                "n2",
+                "note",
+                "Deletion in finally covers all three exits, and\n"
+                "the finished file is not in parts — it was moved\n"
+                "into place by complete(). A cancelled download\n"
+                "therefore leaves nothing behind at all.",
+                980,
+                400,
+                w=430,
+                h=150,
+            ),
+        ],
+        edges=[
+            edge("s", "p0"),
+            edge("p0", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "e0", "YES"),
+            edge("d1", "p2", "NO"),
+            edge("p2", "p3"),
+            edge("p3", "d2"),
+            edge("d2", "p4", "YES — a pair to mux"),
+            edge("d2", "p5", "NO — one file"),
+            edge("p4", "p5"),
+            edge("p5", "e1"),
+            edge("p3", "p6", "cancelled"),
+            edge("p3", "p7", "failed"),
+            edge("p6", "p8"),
+            edge("p7", "p8"),
+            edge("p8", "e2"),
+        ],
+    ),
+    page(
+        "WebEngine.plan(videoId, kind) — what to fetch, and message(t)",
+        meta="web/WebEngine.kt — the pair is only taken when the sound is already AAC in MP4",
+        h=1120,
+        nodes=[
+            node("s", "start", "plan(videoId, kind)", 40, 40, w=300),
+            node("d1", "dec", "kind == AUDIO ?", 55, 160, w=280, h=110),
+            node("p1", "proc", "sound = streams.sound(videoId)\n→ Plan([Part(sound)], join = false)", 40, 320, w=430, h=80),
+            node("d2", "dec", "picture != null && sound != null\n&& sound.mime startsWith audio/mp4 ?", 40, 450, w=420, h=130),
+            node(
+                "p2",
+                "proc",
+                "Plan([\n"
+                "  Part(picture) { streams.picture(videoId) },\n"
+                "  Part(sound)   { streams.sound(videoId) },\n"
+                "], join = true)",
+                520,
+                450,
+                w=420,
+                h=100,
+            ),
+            node("p3", "proc", "muxed = streams.muxed(videoId)\n→ Plan([Part(muxed)], join = false)", 520, 610, w=420, h=80),
+            node("e0", "end", "null → YouTube named nothing", 520, 740, w=360),
+            node("e1", "end", "The work list", 40, 620, w=240),
+            node("s2", "start", "message(t: Throwable): String", 1020, 40, w=340),
+            node(
+                "d3",
+                "dec",
+                "t is StreamSaver.Truncated ?",
+                1040,
+                170,
+                w=340,
+                h=120,
+            ),
+            node(
+                "p4",
+                "proc",
+                '"YouTube stopped serving this video at N%"\n'
+                "// partway through when the total is unknown",
+                1020,
+                340,
+                w=420,
+                h=80,
+            ),
+            node("p5", "proc", "t.message ?: \"The download failed\"", 1020, 470, w=380, h=60),
+            node("e2", "end", "One sentence the row can show", 1020, 580, w=360),
+            node(
+                "n1",
+                "note",
+                "Above 360p YouTube ships picture and sound as\n"
+                "two files. The pair is only taken when the sound\n"
+                "is already AAC in MP4, because the join is a\n"
+                "sample copy and nothing else; otherwise the\n"
+                "single muxed file is fetched — lower quality,\n"
+                "nothing to go wrong.",
                 40,
-                780,
-                w=400,
+                760,
+                w=430,
                 h=170,
             ),
             node(
                 "n2",
                 "note",
-                "An empty batch is normal and is also the delay: the\n"
-                "page is asked again only to stay back-pressured, so\n"
-                "an idle reply costs 400 ms and nothing else.",
+                "Truncation is the one failure worth naming: it\n"
+                "happens per video, it is not the user's fault and\n"
+                "retrying will not change it, so the row says what\n"
+                "happened and how far it got instead of repeating\n"
+                "a status code.",
+                1020,
+                660,
+                w=430,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "p1", "YES"),
+            edge("d1", "d2", "NO"),
+            edge("d2", "p2", "YES"),
+            edge("d2", "p3", "NO"),
+            edge("p1", "e1"),
+            edge("p2", "e1"),
+            edge("p3", "e0"),
+            edge("s2", "d3"),
+            edge("d3", "p4", "YES"),
+            edge("d3", "p5", "NO"),
+            edge("p4", "e2"),
+            edge("p5", "e2"),
+        ],
+    ),
+    page(
+        "finishDownload / cancelDownload — stop, and throw the parts away",
+        meta="web/WebEngine.kt — both are a cancellation; only a finished file is ever kept",
+        h=700,
+        nodes=[
+            node("s", "start", "finishDownload()   ·   cancelDownload()", 40, 40, w=470),
+            node("p1", "proc", "finishDownload() = cancelDownload()", 40, 180, w=400, h=60),
+            node("p2", "proc", "job = downloadJob ?: return\ndownloadJob = null\njob.cancel()", 40, 280, w=380, h=90),
+            node(
+                "p3",
+                "proc",
+                "downloads.cancelCurrent()\n"
+                "// target?.delete(), row CANCELLED",
                 40,
-                980,
+                410,
                 w=400,
-                h=130,
+                h=80,
+            ),
+            node("e", "end", "Nothing of it is left on disk", 40, 530, w=380),
+            node(
+                "n1",
+                "note",
+                "The stop button and the cancel button are the\n"
+                "same act now: the picture is not being recorded,\n"
+                "so there is no half-written capture worth keeping.\n"
+                "The job's own finally removes the part files; the\n"
+                "only path this reaches is the named target.",
+                600,
+                180,
+                w=430,
+                h=170,
             ),
         ],
         edges=[
             edge("s", "p1"),
-            edge("p1", "d1"),
-            edge("d1", "d2", "YES — page went quiet"),
-            edge("d2", "e1", "YES"),
-            edge("d2", "e2", "NO"),
-            edge("d1", "d3", "NO"),
-            edge("d3", "p2", "record-chunk"),
-            edge("d3", "p3", "record-idle"),
-            edge("d3", "p4", "record-done"),
-            edge("d3", "p5", "else → record-error"),
-            edge("p2", "p6"),
-            edge("p6", "s", "true — pull the next batch", dashed=True),
-            edge("p3", "s", "", dashed=True),
-            edge("p4", "p7"),
-            edge("p5", "p7"),
-            edge("p7", "e3"),
-        ],
-    ),
-    page(
-        "finishDownload / cancelDownload / abandonRecording",
-        meta="web/WebEngine.kt — three ways to end a recording, three very different outcomes",
-        h=1000,
-        nodes=[
-            node("s", "start", "how did the recording end ?", 40, 40, w=380),
-            node(
-                "g1",
-                "group",
-                "finishDownload() — the stop button\n"
-                "  if (recording) cmd(\"recordStop\")\n"
-                "  the page flushes its last chunk, the file is\n"
-                "  closed where it stands, the row becomes\n"
-                "  deletable like any other",
-                40,
-                170,
-                w=450,
-                h=170,
-            ),
-            node(
-                "g2",
-                "group",
-                "cancelDownload() — throw the partial file away\n"
-                "  cmd(\"recordStop\"); recJob?.cancel(); recJob = null\n"
-                "  recording = false; downloads.cancelCurrent()",
-                40,
-                380,
-                w=450,
-                h=140,
-            ),
-            node(
-                "g3",
-                "group",
-                "abandonRecording(reason) — the page half is gone\n"
-                "  (onReady again: a reload, or a full load when a\n"
-                "  related video was tapped. The recorder died with\n"
-                "  that document.)\n"
-                "  cancel the job, then: bytesWritten > 0 →\n"
-                "  downloads.complete(); else downloads.fail(reason)",
-                40,
-                560,
-                w=450,
-                h=200,
-            ),
-            node("e", "end", "row reflects what actually happened", 40, 810, w=400),
-            node(
-                "n1",
-                "note",
-                "deliberately not cancelDownload: the bytes on disk\n"
-                "are a real capture of a video that really played,\n"
-                "so they are closed as a finished file instead of\n"
-                "being deleted.",
-                560,
-                380,
-                w=400,
-                h=150,
-            ),
-            node(
-                "n2",
-                "note",
-                "A recording only ends on its own when the video\n"
-                "does, which is what makes finishDownload the stop\n"
-                "button as much as the finish button.",
-                560,
-                560,
-                w=400,
-                h=150,
-            ),
-        ],
-        edges=[
-            edge("s", "g1", "", dashed=True),
-            edge("s", "g2", "", dashed=True),
-            edge("s", "g3", "", dashed=True),
-            edge("g1", "e", "", dashed=True),
-            edge("g2", "e", "", dashed=True),
-            edge("g3", "e", "", dashed=True),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "e"),
         ],
     ),
 ]
@@ -1765,7 +1765,7 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
 # app/src/main/assets/web_extensions/wetubezero/page.js — the last file of the
 # bundle and by far the biggest: the entry guard, the transport, the DOM readers,
 # the settings map, the visibility spoof, playback, cosmesis, the display modes,
-# the three loops, the command switch, comments, reporting, the recorder and
+# the three loops, the command switch, comments, reporting and
 # boot(). It is installed in the MAIN world at document_start, so the page it
 # patches and the page YouTube sees are one and the same.
 
@@ -1816,7 +1816,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "var state = { mode, audioOnly, bgAudioOnly, audioOnlyInBackground,\n"
                 "  nativeControls, sponsorBlock, backgroundPlayback, sponsorCategories,\n"
                 "  sponsorSegments, lastSegmentIdx, showDislikes, hideShorts, captions,\n"
-                "  speed, quality, adSkip, tapGuardUntil, held, recording }\n"
+                "  speed, quality, adSkip, tapGuardUntil, held }\n"
                 "// held = the pause the host asked for; a new video clears it",
                 40,
                 665,
@@ -1952,7 +1952,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "note",
                 "shortsId() and currentVideoId() differ on purpose: a Short has an\n"
                 "id but is not a video, so the rail, the per-video re-apply and the\n"
-                "recorder all read the two separately.",
+                "per-video re-apply all read the two separately.",
                 660,
                 160,
                 w=450,
@@ -2960,7 +2960,6 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "          the control's centre, for a real touch\n"
                 "open      openVideo(String(arg || ''))    -> 'spa' | 'load' | 'none'\n"
                 "comments  comments(String(arg || 'open'))\n"
-                "recordStart / recordStop / recordPull   the recorder half (own pages)\n"
                 "navigate  location.href = String(arg);  back / forward / reload\n"
                 "default   -> null",
                 40,
@@ -3138,7 +3137,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
     ),
     page(
         "report() — the 1 s tick the whole native UI is built on",
-        meta="app/src/main/assets/web_extensions/wetubezero/page.js — video change, rail retries, per-video re-apply, the orphaned recorder, the state packet",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — video change, rail retries, per-video re-apply, the speed re-assert, the state packet",
         h=1560,
         nodes=[
             node("s", "start", "report()   // every 1000 ms, and once at boot", 40, 40, w=440),
@@ -3199,26 +3198,6 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 600,
                 1150,
                 w=460,
-                h=110,
-            ),
-            node(
-                "d3",
-                "dec",
-                "rec && !rec.stopping &&\n(!v || v.ended || rec.videoId !== id) ?",
-                55,
-                620,
-                w=380,
-                h=150,
-            ),
-            node(
-                "p5",
-                "proc",
-                "recordStop()\n"
-                "// a recording belongs to the video it was started on:\n"
-                "// YouTube's own Next ends it, or the file holds two videos",
-                40,
-                830,
-                w=500,
                 h=110,
             ),
             node(
@@ -3283,7 +3262,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "note",
                 "The video-change half fires once per id: it resets the SponsorBlock\n"
                 "index, announces the video, schedules the rail and the per-video\n"
-                "re-apply, and stops an orphaned recording.",
+                "re-apply. Nothing else in the packet is per-video.",
                 1080,
                 420,
                 w=460,
@@ -3306,18 +3285,15 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             edge("s", "p1"),
             edge("p1", "d1"),
             edge("d1", "p2", "YES — a new video"),
-            edge("d1", "d3", "NO"),
+            edge("d1", "p6", "NO"),
             edge("p2", "d2"),
             edge("d2", "p3", "NO"),
             edge("d2", "p4", "YES — a short"),
             edge("p3", "p4"),
             edge("p4", "d4"),
             edge("d4", "p7", "YES — the speed drifted"),
-            edge("d4", "d3", "NO"),
-            edge("p7", "d3"),
-            edge("d3", "p5", "YES"),
-            edge("d3", "p6", "NO"),
-            edge("p5", "p6"),
+            edge("d4", "p6", "NO"),
+            edge("p7", "p6"),
             edge("p6", "d5"),
             edge("d5", "p8", "channel"),
             edge("d5", "p9", "shorts"),
@@ -3434,255 +3410,6 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             edge("p3", "p4"),
             edge("p4", "p5"),
             edge("p5", "e"),
-        ],
-    ),
-    page(
-        "recordStart(kind) — capture the player that is already playing",
-        meta="app/src/main/assets/web_extensions/wetubezero/page.js — cmd('recordStart', kind)",
-        h=1200,
-        nodes=[
-            node("s", "start", "recordStart(kind)", 40, 40, w=300),
-            node("p1", "proc", "recDispose()\n// stop and forget any previous recorder\nstate.recording = false", 40, 160, w=360, h=90),
-            node("p2", "proc", "var v = video()", 40, 300, w=260, h=60),
-            node(
-                "g1",
-                "group",
-                "guards — each one trips recFail(message)\n"
-                "  !v                      'There is no player on this page'\n"
-                "  !v.captureStream        'This engine cannot capture the player'\n"
-                "  !window.MediaRecorder   'This engine cannot record'\n"
-                "  !v.currentSrc ||\n"
-                "  v.readyState < 2        'The player has not loaded anything yet'\n"
-                "  !recMime(kind)          'No recorder codec is available here'\n"
-                "  captureStream() threw   'Capture failed: ' + e\n"
-                "  no tracks               'The player has no tracks to record'\n"
-                "  new MediaRecorder threw 'The recorder refused: ' + e\n"
-                "  recorder.start threw    'Could not start the recorder: ' + e",
-                40,
-                410,
-                w=500,
-                h=250,
-            ),
-            node("d1", "dec", "any guard tripped ?", 55, 710, w=280, h=110),
-            node(
-                "e0",
-                "end",
-                "recFail: rec = null, state.recording = false,\npost { type: 'record-error', message }",
-                660,
-                700,
-                w=450,
-                h=90,
-            ),
-            node(
-                "p3",
-                "proc",
-                "if (kind === 'audio') stream = new MediaStream(stream.getAudioTracks())\n"
-                "// video keeps the picture track as well",
-                660,
-                380,
-                w=470,
-                h=90,
-            ),
-            node(
-                "g2",
-                "group",
-                "recMime(kind) — first codec the engine admits to\n"
-                "  audio ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']\n"
-                "  video ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4']\n"
-                "  MediaRecorder.isTypeSupported picks; '' → recFail",
-                660,
-                160,
-                w=470,
-                h=150,
-            ),
-            node(
-                "p4",
-                "proc",
-                "session = { recorder, mime, queue: [], queued: 0,\n"
-                "            done: false, stopping: false, error: '',\n"
-                "            videoId: currentVideoId() }\n"
-                "rec = session; state.recording = true",
-                660,
-                520,
-                w=470,
-                h=130,
-            ),
-            node(
-                "p5",
-                "proc",
-                "recorder.ondataavailable → e.data.size && queue.push(e.data), queued += size\n"
-                "recorder.onerror       → session.error = the message\n"
-                "recorder.onstop        → session.done = true",
-                660,
-                860,
-                w=520,
-                h=110,
-            ),
-            node("p6", "proc", "recorder.start(1000)   // one blob per second", 660, 1010, w=420, h=60),
-            node("e1", "end", "true — the host may pull", 660, 1110, w=280),
-            node(
-                "n1",
-                "note",
-                "Why capture at all: YouTube's mobile player is fed\n"
-                "through SABR and names no address, so the only\n"
-                "thing that has the media is the element already\n"
-                "playing it. captureStream() + MediaRecorder is\n"
-                "real time and WebM out — no stream to fetch.",
-                40,
-                880,
-                w=430,
-                h=170,
-            ),
-            node(
-                "n2",
-                "note",
-                "Everything hangs off `session`, and the handlers\n"
-                "never read `rec`: rec is reassigned whenever a\n"
-                "new recording starts, so a late event from the\n"
-                "old recorder must not be filed under the new one.",
-                40,
-                1080,
-                w=430,
-                h=150,
-            ),
-        ],
-        edges=[
-            edge("s", "p1"),
-            edge("p1", "p2"),
-            edge("p2", "g1"),
-            edge("g1", "d1"),
-            edge("d1", "e0", "YES"),
-            edge("d1", "p3", "NO"),
-            edge("p3", "g2"),
-            edge("g2", "p4"),
-            edge("p4", "p5"),
-            edge("p5", "p6"),
-            edge("p6", "e1"),
-        ],
-    ),
-    page(
-        "recordStop() / recordPull() — the host's demand loop, answered",
-        meta="app/src/main/assets/web_extensions/wetubezero/page.js — one pull, one reply",
-        h=1300,
-        nodes=[
-            node("s", "start", "recordStop() / recordPull()", 40, 40, w=360),
-            node(
-                "g1",
-                "group",
-                "recordStop() — end it, keep the tail\n"
-                "  !rec           → post { type: 'record-done' }, return true\n"
-                "  rec.stopping   → return true (already stopping)\n"
-                "  stopping = true; state.recording = false\n"
-                "  recorder.state !== 'inactive' → recorder.stop()\n"
-                "      stop() flushes one last chunk before onstop, and\n"
-                "      `done` is set there, not here, so those final bytes\n"
-                "      are still collected\n"
-                "  else → rec.done = true",
-                40,
-                170,
-                w=500,
-                h=230,
-            ),
-            node("d1", "dec", "recordPull(): !rec ?", 55, 450, w=280, h=110),
-            node("e0", "end", "post { type: 'record-idle' }", 640, 460, w=300),
-            node("d2", "dec", "!rec.queue.length ?", 55, 610, w=280, h=110),
-            node("d3", "dec", "rec.error ?", 55, 770, w=250, h=110),
-            node(
-                "e1",
-                "end",
-                "recFail(rec.error)\npost { type: 'record-error', message }",
-                600,
-                760,
-                w=400,
-                h=90,
-            ),
-            node("d4", "dec", "rec.done ?", 55, 930, w=250, h=110),
-            node(
-                "e2",
-                "end",
-                "rec = null; state.recording = false\npost { type: 'record-done' }",
-                600,
-                920,
-                w=400,
-                h=90,
-            ),
-            node("e3", "end", "post { type: 'record-idle' }\n// nothing yet — ask again", 600, 1060, w=400, h=90),
-            node(
-                "p1",
-                "proc",
-                "blob = new Blob(rec.queue, { type: rec.mime })\n"
-                "rec.queue = []; rec.queued = 0",
-                1050,
-                380,
-                w=400,
-                h=90,
-            ),
-            node(
-                "p2",
-                "proc",
-                "reader = new FileReader()\nreader.readAsArrayBuffer(blob)   // async",
-                1050,
-                510,
-                w=400,
-                h=90,
-            ),
-            node(
-                "p3",
-                "proc",
-                "onload → u8 = new Uint8Array(reader.result)\n"
-                "  s = ''\n"
-                "  for (i=0; i<u8.length; i += 0x8000)\n"
-                "    s += String.fromCharCode.apply(null, u8.subarray(i, i+0x8000))\n"
-                "  post { type: 'record-chunk', b64: btoa(s) }\n"
-                "onerror / encode threw → post { type: 'record-error', ... }",
-                1050,
-                640,
-                w=520,
-                h=180,
-            ),
-            node("e4", "end", "return true — the chunk follows on its own", 1050, 860, w=420, h=70),
-            node(
-                "n1",
-                "note",
-                "The bytes are encoded straight from the buffer, not\n"
-                "as a data URL: a video MIME is\n"
-                "'video/webm;codecs=vp8,opus', and the comma inside\n"
-                "codecs= comes before the one separating the\n"
-                "payload — slicing after the first comma would feed\n"
-                "the type text into the decoder.",
-                40,
-                1080,
-                w=480,
-                h=170,
-            ),
-            node(
-                "n2",
-                "note",
-                "readAsArrayBuffer is asynchronous, so recordPull\n"
-                "returns true and the chunk arrives as its own\n"
-                "record-chunk message — one pull, one reply, which\n"
-                "is what lets the host throttle the page by asking\n"
-                "for the next batch only after writing the last.",
-                1080,
-                960,
-                w=460,
-                h=170,
-            ),
-        ],
-        edges=[
-            edge("s", "g1", "", dashed=True),
-            edge("s", "d1", "", dashed=True),
-            edge("d1", "e0", "YES"),
-            edge("d1", "d2", "NO"),
-            edge("d2", "d3", "YES — queue empty"),
-            edge("d3", "e1", "YES"),
-            edge("d3", "d4", "NO"),
-            edge("d4", "e2", "YES — stopped, flush done"),
-            edge("d4", "e3", "NO"),
-            edge("d2", "p1", "NO — a batch is waiting"),
-            edge("p1", "p2"),
-            edge("p2", "p3"),
-            edge("p3", "e4"),
         ],
     ),
     page(

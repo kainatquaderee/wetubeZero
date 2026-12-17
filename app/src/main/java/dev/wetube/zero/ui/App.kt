@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
+import android.content.res.Configuration
 import android.speech.RecognizerIntent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -58,6 +59,7 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -473,7 +475,16 @@ fun ZeroRoot(
     // picture is. A portrait video in a landscape window is pillarboxed by our
     // own doing — the two black pillars this is here to remove — so the window
     // follows the frame's aspect instead of a fixed landscape.
-    val immersive = surface == Surface.FULLSCREEN
+    //
+    // Turning the phone on its side over a video is the oldest way to ask for
+    // that, and a 16:9 strip with our panel under it does not fit a landscape
+    // window anyway, so a sideways WATCH is fullscreen too. Only the shell's own
+    // fullscreen surface is allowed to *ask* for an orientation: deriving it
+    // from the rotation must never force the rotation, or the phone could not
+    // be turned back.
+    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val userFullscreen = surface == Surface.FULLSCREEN
+    val immersive = userFullscreen || (surface == Surface.WATCH && landscape)
 
     // null follows the picture; true/false force it. The rotate button is the
     // manual overrule, for the rare video the aspect does not describe — a
@@ -489,7 +500,11 @@ fun ZeroRoot(
     // is how the page hears about it.
     LaunchedEffect(immersive) { engine.setFullscreen(immersive) }
 
-    LaunchedEffect(immersive, portraitNow, activity) {
+    // The bars follow the picture, which includes a phone simply turned on its
+    // side. Keyed separately from the orientation request: a rotation must not
+    // re-ask for an orientation, or the window would be pinned by the very
+    // rotation that asked.
+    LaunchedEffect(immersive, activity) {
         val window = activity?.window ?: return@LaunchedEffect
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
@@ -499,13 +514,31 @@ fun ZeroRoot(
         } else {
             controller.show(WindowInsetsCompat.Type.systemBars())
         }
-        activity.requestedOrientation = when {
-            !immersive -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
+
+    LaunchedEffect(userFullscreen, portraitNow, activity) {
+        activity?.requestedOrientation = when {
+            !userFullscreen -> ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             // SENSOR_* rather than a locked value: it is still the user's
             // device, so both upright and both sideways stay available within
             // the choice the picture asked for.
             portraitNow -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
             else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+
+    // Out of a video, back to the feed the user came from. A video opened from
+    // a link (or a shortcut) is often the first document the session ever
+    // loaded, so there is nothing behind it to step back to; stepping back
+    // anyway would leave YouTube's own watch page standing under our browse
+    // chrome. The feed is where the user came from in that case.
+    fun leaveWatch() {
+        surface = Surface.BROWSE
+        if (engine.canGoBack()) {
+            engine.setMode(PageMode.BROWSE)
+            engine.goBack()
+        } else {
+            engine.goHome()
         }
     }
 
@@ -533,11 +566,7 @@ fun ZeroRoot(
             }
             surface == Surface.CHANNEL -> leaveChannel()
             surface == Surface.YOU -> leaveYou()
-            surface == Surface.WATCH -> {
-                engine.setMode(PageMode.BROWSE)
-                surface = Surface.BROWSE
-                engine.goBack()
-            }
+            surface == Surface.WATCH -> leaveWatch()
             engine.canGoBack() -> engine.goBack()
             else -> activity?.finish()
         }
@@ -674,11 +703,7 @@ fun ZeroRoot(
                     onSpeed = { v -> settings.update { it.copy(playbackSpeed = v) } },
                     onQuality = { q -> settings.update { it.copy(videoQuality = q) } },
                     onCaptions = { on -> settings.update { it.copy(captionsEnabled = on) } },
-                    onBack = {
-                        engine.setMode(PageMode.BROWSE)
-                        surface = Surface.BROWSE
-                        engine.goBack()
-                    },
+                    onBack = { leaveWatch() },
                     onMinimise = {
                         // No navigation here on purpose. Leaving the watch page
                         // is a history load, and a history load is a new
@@ -717,8 +742,11 @@ fun ZeroRoot(
                         engine.cmdText("comments", "open")
                     },
                     onDownload = { kind ->
-                        // The page records its own player: there is no stream
-                        // URL to mint for it, and nothing native to fetch.
+                        // The engine fetches the file YouTube minted for the
+                        // video and muxes it into an MP4 (or copies the sound
+                        // alone for AUDIO). Not a recording: it does not need
+                        // the picture to be playing, and leaving the page does
+                        // not stop it.
                         engine.startDownload(player.videoId, player.title, kind)
                     },
                     onOpenVideo = { id ->

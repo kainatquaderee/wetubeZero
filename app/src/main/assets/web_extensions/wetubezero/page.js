@@ -110,11 +110,6 @@
     // for one is the host's own, so the host's own pause is what sets this; the
     // user's tap on the page's player clears it again, as does a new video.
     held: false,
-    // Mirrors whether a recorder is live. The host owns the capture loop, so
-    // this is the only way to see from a devtools session whether the page is
-    // still recording — which is exactly what has to be checked when the host
-    // walks away from a download.
-    recording: false,
   };
 
   // ---------------------------------------------------------------- transport
@@ -1370,142 +1365,6 @@
     return false;
   }
 
-  // ----------------------------------------------------------------- recorder
-  //
-  // Saving a video is a recording, not a fetch.
-  //
-  // YouTube's mobile player is fed through SABR: its media arrives as an endless
-  // signed POST whose cursor lives inside the request body, and the addresses a
-  // resolver mints are refused by googlevideo without a proof-of-origin token we
-  // cannot produce. So there is no URL to download from. What there is, is the
-  // element already playing, so the recorder takes its tracks with
-  // captureStream() and encodes them with MediaRecorder: real time, WebM out,
-  // and only while the picture is actually running.
-  //
-  // Chunks are pulled, not pushed. The host asks for the next batch only once it
-  // has written the previous one, so a slow disk throttles the page instead of
-  // growing a queue in memory.
-
-  var rec = null;
-
-  function recMime(kind) {
-    var wanted = kind === 'audio'
-      ? ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4']
-      : ['video/webm;codecs=vp8,opus', 'video/webm', 'video/mp4'];
-    for (var i = 0; i < wanted.length; i++) {
-      if (window.MediaRecorder && MediaRecorder.isTypeSupported(wanted[i])) return wanted[i];
-    }
-    return '';
-  }
-
-  function recFail(message) {
-    rec = null;
-    state.recording = false;
-    post({ type: 'record-error', message: String(message) });
-    return false;
-  }
-
-  /** Throws away whatever is recording, without telling the host about it. */
-  function recDispose() {
-    if (rec && rec.recorder && rec.recorder.state !== 'inactive') {
-      try { rec.recorder.stop(); } catch (_) {}
-    }
-    rec = null;
-    state.recording = false;
-  }
-
-  function recordStart(kind) {
-    recDispose();
-    var v = video();
-    if (!v) return recFail('There is no player on this page');
-    if (!v.captureStream) return recFail('This engine cannot capture the player');
-    if (!window.MediaRecorder) return recFail('This engine cannot record');
-    // Recording a player that has not loaded anything makes a valid, empty file
-    // — worse than an honest error.
-    if (!v.currentSrc || v.readyState < 2) return recFail('The player has not loaded anything yet');
-    var mime = recMime(kind);
-    if (!mime) return recFail('No recorder codec is available here');
-    var stream;
-    try { stream = v.captureStream(); } catch (e) { return recFail('Capture failed: ' + e); }
-    if (kind === 'audio') stream = new MediaStream(stream.getAudioTracks());
-    if (!stream.getTracks().length) return recFail('The player has no tracks to record');
-    var recorder;
-    try { recorder = new MediaRecorder(stream, { mimeType: mime }); }
-    catch (e) { return recFail('The recorder refused: ' + e); }
-
-    // Everything hangs off this one object. `rec` is reassigned whenever a new
-    // recording starts, so the handlers must not read it.
-    var session = {
-      recorder: recorder,
-      mime: mime,
-      queue: [],
-      queued: 0,
-      done: false,
-      stopping: false,
-      error: '',
-      videoId: currentVideoId(),
-    };
-    rec = session;
-    state.recording = true;
-    recorder.ondataavailable = function (e) {
-      if (e.data && e.data.size) { session.queue.push(e.data); session.queued += e.data.size; }
-    };
-    recorder.onerror = function (e) {
-      session.error = String((e && e.error) || 'the recorder failed');
-    };
-    recorder.onstop = function () { session.done = true; };
-    try { recorder.start(1000); } catch (e) { return recFail('Could not start the recorder: ' + e); }
-    return true;
-  }
-
-  function recordStop() {
-    if (!rec) { post({ type: 'record-done' }); return true; }
-    if (rec.stopping) return true;
-    rec.stopping = true;
-    state.recording = false;
-    if (rec.recorder && rec.recorder.state !== 'inactive') {
-      // stop() flushes one last chunk before `onstop`; `done` is set there, not
-      // here, so those final bytes are still collected.
-      try { rec.recorder.stop(); } catch (_) { rec.done = true; }
-    } else {
-      rec.done = true;
-    }
-    return true;
-  }
-
-  function recordPull() {
-    if (!rec) { post({ type: 'record-idle' }); return false; }
-    if (!rec.queue.length) {
-      if (rec.error) return recFail(rec.error);
-      if (rec.done) { rec = null; state.recording = false; post({ type: 'record-done' }); return false; }
-      post({ type: 'record-idle' });
-      return false;
-    }
-    var blob = new Blob(rec.queue, { type: rec.mime });
-    rec.queue = [];
-    rec.queued = 0;
-    // The bytes are encoded straight from the buffer. A data URL would carry the
-    // MIME type, and a video MIME is `video/webm;codecs=vp8,opus` — the comma
-    // inside `codecs=` comes before the one that separates the payload, so
-    // slicing after the first comma would feed the type text into the decoder.
-    var reader = new FileReader();
-    reader.onload = function () {
-      try {
-        var u8 = new Uint8Array(reader.result || new ArrayBuffer(0));
-        var s = '';
-        for (var i = 0; i < u8.length; i += 0x8000) {
-          s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-        }
-        post({ type: 'record-chunk', b64: btoa(s) });
-      } catch (e) {
-        post({ type: 'record-error', message: 'Could not encode a chunk' });
-      }
-    };
-    reader.onerror = function () { post({ type: 'record-error', message: 'Could not read a chunk' }); };
-    reader.readAsArrayBuffer(blob);
-    return true;
-  }
-
   // ----------------------------------------------------------------- commands
 
   function cmd(message) {
@@ -1596,9 +1455,6 @@
       // the document survives; navigate outright when it does not. See openVideo.
       case 'open': return openVideo(String(arg || ''));
       case 'comments': return comments(String(arg || 'open'));
-      case 'recordStart': return recordStart(String(arg || 'video'));
-      case 'recordStop': return recordStop();
-      case 'recordPull': return recordPull();
       case 'navigate': location.href = String(arg); return true;
       case 'back': history.back(); return true;
       case 'forward': history.forward(); return true;
@@ -1829,9 +1685,6 @@
       !(p && p.classList.contains('ad-showing'))) {
       setSpeed(state.speed);
     }
-    // A recording belongs to the video it was started on. YouTube's own Next
-    // ends it, or the file would hold two videos and the gap between them.
-    if (rec && !rec.stopping && (!v || v.ended || rec.videoId !== id)) recordStop();
     // Which of our screens this document is. The host cannot infer it: the
     // video id is sticky, so without this it used to keep the watch screen on
     // top of a channel the user had navigated to.

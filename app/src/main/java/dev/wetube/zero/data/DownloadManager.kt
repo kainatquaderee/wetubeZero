@@ -6,7 +6,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
-import java.io.BufferedOutputStream
 import java.io.File
 
 enum class DownloadKind { VIDEO, AUDIO }
@@ -20,36 +19,31 @@ data class DownloadItem(
     val status: DownloadStatus = DownloadStatus.QUEUED,
     val bytes: Long = 0L,
     val total: Long = 0L,
-    /** How far into the video the recording is, or -1 when there is nothing to measure. */
-    val progress: Float = -1f,
     val path: String = "",
     val error: String = "",
 ) {
+    /** How full the row's bar is. An unknown total is an empty bar, not a lie. */
     val fraction: Float
-        get() = when {
-            progress >= 0f -> progress.coerceIn(0f, 1f)
-            total > 0L -> (bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f)
-            else -> 0f
-        }
+        get() = if (total > 0L) (bytes.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
 
     val fileName: String get() = File(path).name
 }
 
 /**
- * The file half of a download.
+ * The file half of a download: one row, one path, and where the bytes stand.
  *
- * There is no downloader here any more. The desktop prototype shelled out to
- * `yt-dlp` + `ffmpeg`, and the first Android version pulled the URLs
- * [dev.wetube.zero.net.StreamResolver] asked YouTube for — but googlevideo
- * refuses those without a proof-of-origin token the page alone can mint, and
- * YouTube's mobile player gets its media through SABR, so it names no address at
- * all. The only thing that certainly has the media is the page's own playing
- * element, so [dev.wetube.zero.web.WebEngine] records it and feeds the bytes
- * here, one chunk at a time.
+ * There is no downloader here and no recorder either. It was a recorder until
+ * the engine could not encode captured frames at all — measured on the test
+ * device, every video path a live `<video>` offers produced zero frames — and
+ * what replaced it fetches the files YouTube mints instead. That fetch lives
+ * with the rest of the network code, in [dev.wetube.zero.net.StreamSaver]; this
+ * is the bookkeeping the UI reads: a row that fills up, and the file it lands
+ * in.
  *
- * That makes this a plain sink: open a file, take bytes, close it. One download
- * at a time, because a second recorder would have to share the one playing
- * element.
+ * One download at a time, so there is one [current] row and one target path.
+ * The bytes themselves are written by the caller into its own part files and
+ * handed over on completion, which keeps cleanup with the thing that created
+ * them.
  */
 class DownloadManager(
     private val context: Context,
@@ -59,127 +53,98 @@ class DownloadManager(
     private val _items = MutableStateFlow<List<DownloadItem>>(emptyList())
     val items: StateFlow<List<DownloadItem>> = _items.asStateFlow()
 
-    /** The row being written to, or null when nothing is recording. */
-    var current: DownloadItem? = null
-        private set
+    /** The row being written to, or null when nothing is running. */
+    private var current: DownloadItem? = null
 
-    val isRunning: Boolean get() = current != null
-
-    /** How much of the current recording has landed on disk. */
-    val bytesWritten: Long get() = written
-
-    private var out: BufferedOutputStream? = null
-    private var temp: File? = null
+    /** Where the finished file will be, once [begin] has named it. */
     private var target: File? = null
-    private var written = 0L
-    private var limitBytes = 0L
+
+    var isRunning: Boolean = false
+        private set
 
     val directory: File
         get() = File(context.getExternalFilesDir(null), "downloads").apply { mkdirs() }
 
-    /** Starts a row and opens its file. False when one is already running. */
+    /** Names the file and opens the row. False when one is already running. */
     fun begin(videoId: String, title: String, kind: DownloadKind): Boolean {
-        if (current != null) return false
-        val tag = if (kind == DownloadKind.AUDIO) "audio" else "video"
+        if (isRunning) return false
         val safeTitle = sanitize(title)
-        val target = File(directory, "$videoId — $safeTitle.$tag.webm")
-        val temp = File(directory, ".$videoId.$tag.part")
-        runCatching { temp.delete() }
-
+        val file = File(directory, "$videoId — $safeTitle.${extension(kind)}")
         val item = DownloadItem(
             videoId = videoId,
             title = safeTitle,
             kind = kind,
             status = DownloadStatus.RUNNING,
-            path = target.absolutePath,
+            path = file.absolutePath,
         )
         add(item)
-
-        return try {
-            out = BufferedOutputStream(temp.outputStream(), 256 * 1024)
-            this.temp = temp
-            this.target = target
-            written = 0L
-            limitBytes = settings.current.downloadLimitMb.toLong() * 1024L * 1024L
-            current = item
-            true
-        } catch (t: Throwable) {
-            temp.delete()
-            update(item) { it.copy(status = DownloadStatus.FAILED, error = t.message ?: "Could not open a file") }
-            false
-        }
+        current = item
+        target = file
+        isRunning = true
+        return true
     }
 
-    /** Adds one batch of recorded bytes. False means the run is over. */
-    fun append(bytes: ByteArray, fraction: Float): Boolean {
-        if (bytes.isEmpty()) return current != null
-        val item = current ?: return false
-        val stream = out ?: return false
-        return try {
-            stream.write(bytes)
-            written += bytes.size
-            if (limitBytes > 0L && written > limitBytes) {
-                fail("Download limit reached")
-                return false
-            }
-            update(item) { it.copy(bytes = written, progress = fraction) }
-            true
-        } catch (t: Throwable) {
-            fail(t.message ?: "Could not write the file")
-            false
-        }
+    /** Reports how much has landed, and how much the server says there is. */
+    fun progress(bytes: Long, total: Long) {
+        val item = current ?: return
+        update(item) { it.copy(bytes = bytes, total = maxOf(total, bytes)) }
     }
 
     /**
-     * Closes the file and keeps it.
+     * What one download may write, in bytes, or 0 when it may take any size.
      *
-     * The recorder stops when the video does or when the user says so, and what
-     * arrived is what there is: a short recording is a short video, not a
-     * failure. Only an empty one is.
+     * The number belongs to the setting, but the budget is only real where the
+     * bytes are: [dev.wetube.zero.net.StreamSaver] is handed it per file and
+     * stops the transfer the moment it is crossed, so a limit does not merely
+     * paint the row red while the rest of the file keeps arriving.
      */
-    fun complete() {
+    val limitBytes: Long
+        get() = settings.current.downloadLimitMb.toLong() * 1024L * 1024L
+
+    /**
+     * Moves [file] into place and marks the row done.
+     *
+     * The file is the whole download, so an empty one is a failure rather than
+     * a very short video.
+     */
+    fun complete(file: File) {
         val item = current ?: return
-        closeOut()
-        val file = temp
-        if (written == 0L || file == null) {
-            file?.delete()
+        val destination = target
+        try {
+            if (destination == null) error("no destination")
+            destination.delete()
+            move(file, destination)
+            val size = destination.length()
+            if (size <= 0L) error("The download came back empty")
+            update(item) { it.copy(status = DownloadStatus.DONE, bytes = size, total = size) }
+        } catch (t: Throwable) {
+            destination?.delete()
             update(item) {
-                it.copy(status = DownloadStatus.FAILED, error = "The recorder captured nothing")
+                it.copy(status = DownloadStatus.FAILED, error = t.message ?: "Could not finish the file")
             }
-            current = null
-            return
-        }
-        val target = target
-        if (target != null && file.renameTo(target)) {
-            // The recorder writes a stream, not a file: no index, no Duration,
-            // so a player reads it but cannot seek it. Give it one before the
-            // row is allowed to say it is done.
-            runCatching { WebmIndex.index(target) }
-            val done = target.length()
-            update(item) { it.copy(status = DownloadStatus.DONE, bytes = done, total = done, progress = 1f) }
-        } else {
-            file.delete()
-            update(item) { it.copy(status = DownloadStatus.FAILED, error = "Could not finish the file") }
         }
         current = null
+        target = null
+        isRunning = false
     }
 
-    /** Gives up on the current run and deletes the partial file. */
+    /** Gives up on the current run. The part files belong to the caller. */
     fun fail(message: String) {
         val item = current ?: return
-        closeOut()
-        temp?.delete()
         update(item) { it.copy(status = DownloadStatus.FAILED, error = message) }
         current = null
+        target = null
+        isRunning = false
     }
 
-    /** The user stopped it: the partial file goes too. */
+    /** The user stopped it: the part files go, and so would the target. */
     fun cancelCurrent() {
         val item = current ?: return
-        closeOut()
-        temp?.delete()
+        target?.delete()
         update(item) { it.copy(status = DownloadStatus.CANCELLED) }
         current = null
+        target = null
+        isRunning = false
     }
 
     /** Records a refusal (nothing was opened) so the user can see why. */
@@ -197,12 +162,13 @@ class DownloadManager(
 
     /** Reads back whatever previous runs left in the downloads folder. */
     suspend fun refreshFromDisk() {
-        // Anything the recorder wrote before this build has no index and cannot
-        // be seeked. Fixing that is a whole extra pass over each file, so it
-        // happens on the IO pool instead of in the caller's frame.
+        // Files an older build recorded have no index and cannot be seeked.
+        // Fixing that is a whole extra pass over each one, so it happens on the
+        // IO pool instead of in the caller's frame — and only for the WebM the
+        // recorder wrote, because an MP4 is already seekable.
         withContext(Dispatchers.IO) {
             directory.listFiles()
-                ?.filter { it.isFile && it.extension in EXTENSIONS }
+                ?.filter { it.isFile && it.extension == "webm" }
                 ?.forEach { file -> runCatching { WebmIndex.index(file) } }
         }
         val found = directory.listFiles()
@@ -227,7 +193,6 @@ class DownloadManager(
                     status = DownloadStatus.DONE,
                     bytes = file.length(),
                     total = file.length(),
-                    progress = 1f,
                     path = file.absolutePath,
                 )
             }
@@ -243,10 +208,11 @@ class DownloadManager(
         _items.value = _items.value.filterNot { it.videoId == item.videoId && it.path == item.path }
     }
 
-    private fun closeOut() {
-        runCatching { out?.flush() }
-        runCatching { out?.close() }
-        out = null
+    /** A rename when the two are on one filesystem, a copy when they are not. */
+    private fun move(from: File, to: File) {
+        if (from.renameTo(to)) return
+        from.inputStream().use { input -> to.outputStream().use { output -> input.copyTo(output) } }
+        from.delete()
     }
 
     private fun add(item: DownloadItem) {
@@ -260,6 +226,8 @@ class DownloadManager(
         }
         if (current === id) current = replacement
     }
+
+    private fun extension(kind: DownloadKind) = if (kind == DownloadKind.AUDIO) "m4a" else "mp4"
 
     private fun splitName(name: String): Pair<String, String> {
         val parts = name.split(" — ", limit = 2)

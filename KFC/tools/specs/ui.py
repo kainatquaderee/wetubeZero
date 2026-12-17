@@ -1422,7 +1422,7 @@ PAGES["ui_AboutScreen"] = [
                 "Not here yet (static GAPS, 6 rows)\n"
                 "Casting/DLNA · Invidious/Piped · watch-history and\n"
                 "playlist sync · subscription import · no downloadable\n"
-                "file (a download is a recording, WebM, real time) ·\n"
+                "file (a download is a copy of what YouTube mints) ·\n"
                 "studio formats beyond what the page offers\n"
                 "footer: the gap is a choice, not a surprise",
                 40,
@@ -1496,8 +1496,8 @@ PAGES["ui_AboutScreen"] = [
 
 PAGES["ui_DownloadsScreen"] = [
     page(
-        "DownloadsScreen — the recorder's progress report",
-        meta="ui/DownloadsScreen.kt — a filling row means the video is playing",
+        "DownloadsScreen — one row per file, and what it is doing",
+        meta="ui/DownloadsScreen.kt — a filling row means bytes are landing, not that the picture runs",
         h=1000,
         nodes=[
             node("s", "start", "DownloadsScreen(downloads, engine, onPlay)", 40, 40, w=420),
@@ -1557,8 +1557,8 @@ PAGES["ui_DownloadsScreen"] = [
                 w=280,
                 h=170,
             ),
-            node("p5", "io", "RUNNING / QUEUED  →  Close → engine.finishDownload\nends the recording early, keeps what was written", 900, 200, w=470, h=90),
-            node("p6", "io", "FAILED / CANCELLED  →  Refresh → engine.startDownload(\nitem.videoId, item.title, item.kind)  — re-record", 900, 320, w=470, h=90),
+            node("p5", "io", "RUNNING / QUEUED  →  Close → engine.finishDownload\nstops it and throws the partial file away", 900, 200, w=470, h=90),
+            node("p6", "io", "FAILED / CANCELLED  →  Refresh → engine.startDownload(\nitem.videoId, item.title, item.kind)  — fetch it again", 900, 320, w=470, h=90),
             node("p7", "io", "DONE  →  PlayArrow → onPlay(item)\nDelete → downloads.delete(item)", 900, 440, w=470, h=90),
             node(
                 "n1",
@@ -1963,8 +1963,8 @@ PAGES["ui_Thumbs"] = [
 
 PAGES["ui_OfflineScreen"] = [
     page(
-        "OfflineScreen — the other half of the recorder",
-        meta="ui/OfflineScreen.kt — the page writes the bytes, this screen reads them",
+        "OfflineScreen — playing a downloaded file",
+        meta="ui/OfflineScreen.kt — a downloaded file has its own player; nothing of the page is involved",
         h=1200,
         nodes=[
             node("s", "start", "OfflineScreen(item, player, onClose)", 40, 40, w=360),
@@ -2255,8 +2255,8 @@ PAGES["ui_PlayerSheet"] = [
                 "Save offline\n"
                 "Video → onDownload(VIDEO)  Videocam icon\n"
                 "Audio → onDownload(AUDIO)  MusicNote icon\n"
-                "subtitles: \"WebM · recorded as it plays\" /\n"
-                "\"Opus WebM · recorded as it plays\"",
+                "subtitles: \"MP4 · downloaded, not recorded\" /\n"
+                "\"M4A · downloaded, not recorded\"",
                 40,
                 770,
                 w=480,

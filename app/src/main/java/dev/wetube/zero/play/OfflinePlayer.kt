@@ -20,10 +20,10 @@ import java.io.File
  * uses, reading the one address YouTube's SABR player never names — a path on
  * this handset's own storage.
  *
- * One instance for the life of the process, like [NativeAudio], and for the same
- * reason: opening a row while a previous one is still decoding must not build a
- * second decoder. [stop] drops the loaded file but keeps the player warm, so a
- * second tap is a `prepare` and not a `Builder`.
+ * One instance for the life of the process, and for the same reason as the
+ * shell's other singletons: opening a row while a previous one is still
+ * decoding must not build a second decoder. [stop] drops the loaded file but
+ * keeps the player warm, so a second tap is a `prepare` and not a `Builder`.
  *
  * A video row is handed a [TextureView] to paint into; an audio row is handed
  * `null` and simply makes a sound. Both are the same player — the kind only

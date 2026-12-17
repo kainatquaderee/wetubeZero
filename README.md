@@ -48,16 +48,16 @@ app/src/main/java/dev/wetube/zero/
   MainActivity.kt          URL routing, deep links, keep-screen-on, permissions
   core/Urls.kt             tab URLs, deep-link + video-id parsing, Shorts detection
   data/Settings.kt         20 settings, SharedPreferences-backed, exposed as a StateFlow
-  data/DownloadManager.kt  the chunk sink: writes the page's recording to disk
+  data/DownloadManager.kt  the saved-file store: names, progress, delete, prune
   net/SponsorBlock.kt      OkHttp + org.json
   net/ReturnYouTubeDislike.kt
-  net/StreamResolver.kt    the last-resort audio URL for the native background fallback
+  net/StreamResolver.kt    mints the media addresses YouTube's SABR player never names
+  net/StreamSaver.kt       the download transfer: range escalation, renew, mux
   play/PlaybackService.kt  mediaPlayback foreground service + MediaSessionCompat
-  play/NativeAudio.kt      the fallback player used when the page cannot keep playing
   play/OfflinePlayer.kt    media3 ExoPlayer for a file saved on the device
   web/Bridge.kt            the native end of the bridge: the one GeckoRuntime and the
                            extension's native port
-  web/WebEngine.kt         the Gecko session and its view, the command bus, the recorder protocol
+  web/WebEngine.kt         the Gecko session and its view, the command bus, downloads
   ui/App.kt                the shell: surfaces, page screens, overlays, mini chrome
   ui/watch/                WatchOverlay, PlayerSheet, AudioScreen
   ui/                      settings, downloads, offline, about, gestures, theme
@@ -130,8 +130,7 @@ in reverse, and `Bridge` is deliberately dumb: the encoding of a message is
 
 The page posts up: `ready`, `state` (with `kind`), `video` (+ a `shorts` flag),
 `channel`, `short`, `account`, `accounts`, `google`, `related`, `comments-closed`,
-`expand`, `sponsor-skip`, `shorts-stall`, `blocked`, `log`, and the recorder messages
-`record-chunk` / `record-idle` / `record-done` / `record-error`. Two of those are
+`expand`, `sponsor-skip`, `shorts-stall`, `blocked`, `log`. Two of those are
 answers rather than news: the page replies to `target` and `player` with a
 `reply` carrying a rectangle the host has to touch.
 
@@ -139,13 +138,13 @@ The host pushes down through `window.__wz.cmd({cmd, arg})`:
 `mode`, `settings`, `playpause`, `play`, `pause`, `next`, `prev`, `seek`, `seekBy`,
 `speed`, `normalSpeed`, `faster`, `slower`, `quality`, `audioOnly`, `bgAudio`,
 `captions`, `theater`/`rotate`, `fullscreen`, `pip`, `sponsor`, `dislikes`,
-`related`, `comments`, `open`, `target`, `navigate`, `back`, `forward`, `reload`, and
-`recordStart` / `recordStop` / `recordPull`. The ad-block switch is the one command
+`related`, `comments`, `open`, `target`, `navigate`, `back`, `forward`, `reload`. The ad-block switch is the one command
 that does not reach the page at all: it is marked `ctl` and stops in `bg.js`.
 
 The bridge is **top-frame only**: both `relay.js` and the page script post only when
 they are the top frame, the page stamps each message `top=1`, and `WebEngine` rejects
-anything without it (`handle()` returns unless `top == 1`). Without that guard the
+anything without it (the one exception is the ad-block counter, which the extension
+mints rather than the page). Without that guard the
 embedded player frames answer too, and YouTube treats the resulting cross-talk as a
 bad request.
 
@@ -281,7 +280,7 @@ second tap cannot be read as "pause the Short I just started".
 | Hide Shorts / mature content | Injected CSS |
 | Deep links | `/watch`, `/shorts` and `youtu.be` are offered to the app on tap; **Share → wetubeZero** works from any app |
 | Settings + backup | 20 settings, JSON export/import via the clipboard |
-| Downloads | The page records its own player (`captureStream` + `MediaRecorder`); Kotlin collects the chunks and writes a WebM |
+| Downloads | YouTube's own mints are fetched straight to disk and muxed into one `MP4`, or the sound alone as `M4A` |
 | Offline playback | A saved file plays in a native media3 player, with no network |
 | Casting / DLNA | **not ported** |
 | Invidious / Piped backends | **not ported** — a web engine has no need for them |
@@ -294,20 +293,25 @@ YouTube answers subscriptions, history and playlists natively).
 
 ### Downloads, honestly
 
-YouTube no longer hands out a downloadable file. A minted InnerTube URL needs a PO
-token we cannot produce; the `ANDROID` client answers with no `formats` at all, the
-`IOS` client's audio track `403`s, and SABR replay would mean writing a second
-protocol client. So a download here is a **recording of the video as it plays**:
+The `<video>` on the page carries a `blob:` (SABR/MSE), so there is no address in the
+document to fetch. Instead the app mints addresses itself through InnerTube and fetches
+them with ordinary ranged `GET`s:
 
-- the page runs `video.captureStream()` into a `MediaRecorder`;
-- the host pulls chunks with `recordPull` (a demand loop — the page never floods the
-  bridge), the `DownloadManager` writes them through a buffered stream;
-- the result is WebM: `… .audio.webm` (Opus) or `… .video.webm` (VP8/Opus).
+- `StreamResolver` asks the `IOS` client for the picture and the sound as two adaptive
+  files (the `ANDROID` client mints the one muxed 360p progressive file used when no
+  pair can be joined);
+- `StreamSaver` pulls each file straight to disk, resuming with closed byte ranges and
+  re-minting a fresh address when the CDN stops answering one;
+- `StreamSaver.join` copies the two files' samples into one `MP4` — a sample copy, no
+  re-encode;
+- the result is `… .mp4` (picture + sound) or `… .m4a` (sound alone).
 
-The consequences are stated in the app too: a download takes as long as the video
-runs, and it lands as WebM rather than MP4. In exchange, playback is uninterrupted,
-the file is real, and it plays back in the built-in offline player. A download that
-cannot be played is not a feature, which is why the offline player exists at all.
+Consequences, stated in the app too: the ceiling is 1080p, and **some videos stop
+partway through** — measured on the test device, YouTube serves the first stretch of a
+file and then `403`s every offset from every freshly minted address. That is a limit of
+YouTube's, not a bug here, so a truncated transfer is refused rather than written: the
+row says how far it got and the parts are deleted. Downloads are also always made
+signed out, because GeckoView 140 exposes no cookie store to read.
 
 The offline picture is a **`TextureView`**, not a `SurfaceView`: a `SurfaceView` lives
 in a separate layer behind the opaque Compose window and there is no punch-hole for it,

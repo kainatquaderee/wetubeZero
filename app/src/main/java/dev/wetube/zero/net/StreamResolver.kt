@@ -89,41 +89,45 @@ class StreamResolver(private val client: OkHttpClient = defaultClient()) {
     )
 
     /**
-     * The muxed progressive track: one file that already carries picture and
-     * sound, which is the only thing a download can be without an ffmpeg.
+     * One media file: where it is, what it holds, and the identity it was
+     * minted for.
+     *
+     * [userAgent] is not a detail. The CDN is answering a client, and a URL
+     * fetched under another name is refused often enough that every fetch
+     * carries the same one the URL was minted with.
      */
-    suspend fun video(videoId: String): String? = resolve(videoId) { muxed(it) }
-
-    /** The best audio-only track, for the fallback player that needs no picture. */
-    suspend fun audio(videoId: String): String? = resolve(videoId) { bestAudio(it) }
+    data class Track(val url: String, val mime: String, val userAgent: String = "")
 
     /**
-     * Whether a URL we kept is still worth opening.
+     * The muxed progressive track: one file that already carries picture and
+     * sound, which is the fallback when no pair can be joined.
      *
-     * Every one of these carries the second it stops working in its `expire`
-     * parameter. YouTube hands out hours, so a mint kept from when the video
-     * was playing is normally still good — but a dead address is worth nothing
-     * to a resume that is already waiting, so it is checked rather than
-     * assumed.
+     * It is the fallback rather than the first choice because the ANDROID
+     * client offers exactly one of them, at 360p.
      */
-    fun fresh(url: String?): Boolean {
-        if (url.isNullOrBlank()) return false
-        val expire = Uri.parse(url).getQueryParameter("expire")?.toLongOrNull() ?: return true
-        return expire * 1000L - System.currentTimeMillis() > 60_000L
-    }
+    suspend fun muxed(videoId: String): Track? = resolve(videoId) { muxedTrack(it) }
+
+    /**
+     * The picture on its own, at the best quality a phone screen can show.
+     *
+     * Nothing above 1080p: it costs several hundred megabytes for detail this
+     * display cannot draw, and a download is a file on a phone.
+     */
+    suspend fun picture(videoId: String): Track? = resolve(videoId) { pictureTrack(it) }
+
+    /** The sound on its own, for the download that only wants the track. */
+    suspend fun sound(videoId: String): Track? = resolve(videoId) { soundTrack(it) }
 
     /**
      * One ladder, one requested kind: IOS first, ANDROID only when IOS had no
-     * answer of that kind. Asking for what the caller needs rather than for
-     * everything keeps the background resume to a single request, which is the
-     * difference between a pause feeling instant and feeling stuck.
+     * answer of that kind.
      *
      * It also makes no request it does not need: the visitor fetch is a whole
      * homepage — 360 KB, measured — and the IOS client answers a bare call with
-     * live audio URLs anyway. That id is only asked for when both clients come
+     * live media URLs anyway. That id is only asked for when both clients come
      * back empty-handed, which is what a missing id is supposed to look like.
      */
-    private suspend fun resolve(videoId: String, pick: (JSONObject) -> String?): String? {
+    private suspend fun resolve(videoId: String, pick: (JSONObject) -> Track?): Track? {
         if (!isPlausibleId(videoId)) return null
         return withContext(Dispatchers.IO) {
             for (profile in listOf(ios, android)) {
@@ -143,8 +147,8 @@ class StreamResolver(private val client: OkHttpClient = defaultClient()) {
         profile: Profile,
         videoId: String,
         visitor: String,
-        pick: (JSONObject) -> String?,
-    ): String? {
+        pick: (JSONObject) -> Track?,
+    ): Track? {
         val answer = try {
             player(profile, videoId, visitor)
         } catch (t: Throwable) {
@@ -154,8 +158,8 @@ class StreamResolver(private val client: OkHttpClient = defaultClient()) {
         pick(answer)?.let {
             // Which identity answered is not a detail: the CDN refuses a URL
             // fetched under a different one.
-            Log.d(TAG, "${profile.name} answered for $videoId: ${Uri.parse(it).host}")
-            return it
+            Log.d(TAG, "${profile.name} answered for $videoId: ${Uri.parse(it.url).host} ${it.mime}")
+            return it.copy(userAgent = profile.userAgent)
         }
         Log.w(TAG, "${profile.name} offered no usable track for $videoId: ${status(answer)}")
         return null
@@ -242,7 +246,7 @@ class StreamResolver(private val client: OkHttpClient = defaultClient()) {
     }
 
     /** The tallest `streamingData.formats` entry that is not ciphered, if any. */
-    private fun muxed(answer: JSONObject): String? {
+    private fun muxedTrack(answer: JSONObject): Track? {
         val formats = answer.optJSONObject("streamingData")?.optJSONArray("formats") ?: return null
         var best: JSONObject? = null
         for (i in 0 until formats.length()) {
@@ -250,11 +254,35 @@ class StreamResolver(private val client: OkHttpClient = defaultClient()) {
             if (format.optString("url").isBlank()) continue
             if (best == null || format.optInt("height") > best.optInt("height")) best = format
         }
-        return best?.optString("url")?.takeIf { it.isNotBlank() }
+        return best?.let { track(it) }
+    }
+
+    /**
+     * The best H.264 picture at or below 1080p.
+     *
+     * H.264 and nothing else: AV1 and VP9 are offered here in the same MP4 and
+     * WebM wrappers, but a phone that has to play the result back is safest
+     * with the one codec every decoder in it has, and a join with AAC is only a
+     * sample copy when the picture is already AVC.
+     */
+    private fun pictureTrack(answer: JSONObject): Track? {
+        val formats = answer.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
+            ?: return null
+        var best: JSONObject? = null
+        for (i in 0 until formats.length()) {
+            val format = formats.optJSONObject(i) ?: continue
+            val mime = format.optString("mimeType")
+            if (!mime.startsWith("video/mp4") || !mime.contains("avc1")) continue
+            if (format.optString("url").isBlank()) continue
+            val height = format.optInt("height")
+            if (height > MAX_HEIGHT) continue
+            if (best == null || height > best.optInt("height")) best = format
+        }
+        return best?.let { track(it) }
     }
 
     /** The best un-ciphered `audio/` track, where "best" is [beats]. */
-    private fun bestAudio(answer: JSONObject): String? {
+    private fun soundTrack(answer: JSONObject): Track? {
         val formats = answer.optJSONObject("streamingData")?.optJSONArray("adaptiveFormats")
             ?: return null
         var best: JSONObject? = null
@@ -264,7 +292,12 @@ class StreamResolver(private val client: OkHttpClient = defaultClient()) {
             if (format.optString("url").isBlank()) continue
             if (best == null || beats(format, best)) best = format
         }
-        return best?.optString("url")?.takeIf { it.isNotBlank() }
+        return best?.let { track(it) }
+    }
+
+    private fun track(format: JSONObject): Track? {
+        val url = format.optString("url").takeIf { it.isNotBlank() } ?: return null
+        return Track(url, format.optString("mimeType"))
     }
 
     /**
@@ -296,6 +329,9 @@ class StreamResolver(private val client: OkHttpClient = defaultClient()) {
         private const val TAG = "wetubeZero"
 
         private const val ENDPOINT = "https://www.youtube.com/youtubei/v1"
+
+        /** The tallest picture a download will ask for: full HD. */
+        private const val MAX_HEIGHT = 1080
 
         private val JSON = "application/json; charset=utf-8".toMediaType()
 

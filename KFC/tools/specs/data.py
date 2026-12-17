@@ -157,74 +157,44 @@ PAGES["data_Settings"] = [
 PAGES["data_DownloadManager"] = [
     page(
         "DownloadManager.begin(videoId, title, kind): Boolean",
-        meta="data/DownloadManager.kt — the only place a recording file is opened",
-        h=1120,
+        meta="data/DownloadManager.kt — the file is named before a single byte is asked for",
+        h=880,
         nodes=[
-            node("s", "start", "begin(videoId, title, kind)", 40, 40, w=340),
-            node("d1", "dec", "current != null ?", 55, 170, w=280, h=110),
-            node(
-                "e1",
-                "end",
-                "Return false — one recorder,\none playing element",
-                470,
-                185,
-                w=340,
-            ),
+            node("s", "start", "begin(videoId, title, kind): Boolean", 40, 40, w=420),
+            node("d1", "dec", "isRunning ?", 60, 180, w=280, h=110),
+            node("e1", "end", "Return false — one download at a time", 480, 195, w=390),
             node(
                 "p1",
                 "proc",
-                'tag = AUDIO ? "audio" : "video"\nsafeTitle = sanitize(title)',
+                'safeTitle = sanitize(title)\nfile = downloads/"$videoId — $safeTitle.mp4|.m4a"',
                 40,
                 340,
-                w=400,
-                h=70,
-            ),
-            node(
-                "p2",
-                "proc",
-                'target = downloads/"$videoId — $safeTitle.$tag.webm"\n'
-                'temp   = downloads/".$videoId.$tag.part"   ·   temp.delete()',
-                40,
-                460,
                 w=470,
                 h=80,
             ),
-            node("p3", "proc", "add(DownloadItem(RUNNING, path = target))", 40, 590, w=380, h=60),
-            node("d2", "dec", "temp opened for writing ?", 55, 700, w=320, h=110),
+            node("p2", "proc", "add(DownloadItem(RUNNING, path = file))", 40, 460, w=390, h=60),
             node(
-                "p4",
+                "p3",
                 "proc",
-                "out = BufferedOutputStream(temp, 256 KiB)\n"
-                "written = 0 · limitBytes = downloadLimitMb × 1 MiB\n"
-                "current = item",
+                "current = item  ·  target = file  ·  isRunning = true",
                 40,
-                860,
+                560,
                 w=440,
-                h=90,
+                h=60,
             ),
-            node("e2", "end", "Return true", 40, 1000, w=170),
-            node(
-                "p5",
-                "proc",
-                "temp.delete()\nupdate(item) { FAILED, error = message }",
-                520,
-                860,
-                w=360,
-                h=80,
-            ),
-            node("e3", "end", "Return false", 520, 1000, w=170),
+            node("e2", "end", "Return true", 40, 670, w=170),
             node(
                 "n1",
                 "note",
-                "The row is added before the file is opened,\n"
-                "so a failed open still shows up in the list.\n\n"
-                "Nothing else may start while current != null:\n"
-                "a second recorder would have to share the one\n"
-                "playing element in the page.",
-                980,
+                "The name is the whole index: the folder is read\n"
+                "back from the file names on the next launch, so\n"
+                "nothing else is kept in sync.\n\n"
+                "The row is added before any byte is asked for,\n"
+                "so a refusal has somewhere to appear.",
+                600,
                 340,
-                w=360,
-                h=150,
+                w=420,
+                h=170,
             ),
         ],
         edges=[
@@ -233,205 +203,212 @@ PAGES["data_DownloadManager"] = [
             edge("d1", "p1", "NO"),
             edge("p1", "p2"),
             edge("p2", "p3"),
-            edge("p3", "d2"),
-            edge("d2", "p4", "YES"),
-            edge("d2", "p5", "NO — threw"),
-            edge("p4", "e2"),
-            edge("p5", "e3"),
+            edge("p3", "e2"),
         ],
     ),
     page(
-        "DownloadManager.append(bytes, fraction): Boolean",
-        meta="data/DownloadManager.kt — one MediaRecorder batch per call, fed by web/WebEngine.kt",
-        h=1060,
+        "DownloadManager.progress(bytes, total) · limitBytes",
+        meta="data/DownloadManager.kt — the row's bookkeeping, and the size the setting allows",
+        h=760,
         nodes=[
-            node("s", "start", "append(bytes, fraction)", 40, 40, w=300),
-            node("d1", "dec", "bytes.isEmpty() ?", 55, 160, w=260, h=110),
+            node("s", "start", "progress(bytes, total)", 40, 40, w=340),
+            node("d1", "dec", "current != null ?", 60, 170, w=280, h=110),
+            node("e1", "end", "Return — no run to update", 480, 185, w=360),
             node(
-                "e1",
-                "end",
-                "Return current != null\nan empty batch keeps the run alive",
-                470,
-                175,
-                w=340,
-            ),
-            node("d2", "dec", "current != null && out != null ?", 55, 330, w=340, h=110),
-            node("e2", "end", "Return false — the run is over", 500, 345, w=300),
-            node("p1", "proc", "out.write(bytes)\nwritten += bytes.size", 40, 500, w=300, h=70),
-            node("d3", "dec", "limitBytes > 0 && written > limitBytes ?", 55, 620, w=360, h=110),
-            node("p2", "proc", 'fail("Download limit reached")', 520, 780, w=300, h=60),
-            node("e3", "end", "Return false", 520, 890, w=170),
-            node(
-                "p3",
+                "p1",
                 "proc",
-                "update(item) { bytes = written, progress = fraction }",
+                "update { bytes = bytes, total = maxOf(total, bytes) }",
                 40,
-                780,
+                340,
                 w=440,
                 h=60,
             ),
-            node("e4", "end", "Return true", 40, 890, w=170),
+            node("e2", "end", "The bar moved", 40, 450, w=240),
+            node("s2", "start", "limitBytes  (a property)", 640, 170, w=340),
+            node(
+                "p2",
+                "proc",
+                "downloadLimitMb × 1 MiB\n0  ⇒  no limit",
+                640,
+                300,
+                w=340,
+                h=90,
+            ),
+            node("e3", "end", "A number the caller spends", 640, 440, w=350),
             node(
                 "n1",
                 "note",
-                "write(), the limit check and the update sit in\n"
-                "one try/catch. A stream that throws calls\n"
-                "fail(message) and returns false, which is how\n"
-                "a full disk reaches the user.",
-                980,
-                500,
-                w=360,
-                h=120,
+                "The bytes are counted as they land, and the row\n"
+                "is where the count lives.\n\n"
+                "The budget itself is not enforced here: it is\n"
+                "handed to the transfer per file, which stops the\n"
+                "download the moment the allowance is used up.\n"
+                "A limit that only reddened the row while the\n"
+                "rest of the file kept arriving would not be one.",
+                1080,
+                170,
+                w=430,
+                h=190,
             ),
         ],
         edges=[
             edge("s", "d1"),
-            edge("d1", "e1", "YES"),
-            edge("d1", "d2", "NO"),
-            edge("d2", "e2", "NO"),
-            edge("d2", "p1", "YES"),
-            edge("p1", "d3"),
-            edge("d3", "p2", "YES — over budget"),
-            edge("d3", "p3", "NO"),
+            edge("d1", "e1", "NO"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "e2"),
+            edge("s2", "p2"),
             edge("p2", "e3"),
-            edge("p3", "e4"),
         ],
     ),
     page(
-        "DownloadManager.complete() — keep it",
-        meta="data/DownloadManager.kt — called when the page's recorder stops on its own",
-        h=1180,
+        "DownloadManager.complete(file: File) — put it in place",
+        meta="data/DownloadManager.kt — the row turns DONE only once the file is where the name says",
+        h=1200,
         nodes=[
-            node("s", "start", "complete()", 40, 40, w=190),
-            node("d1", "dec", "current != null ?", 55, 150, w=280, h=110),
-            node("e1", "end", "Return — nothing recording", 470, 165, w=290),
-            node("p1", "proc", "closeOut(): out.flush() · out.close()", 40, 310, w=340, h=60),
-            node("d2", "dec", "written == 0 || temp == null ?", 55, 420, w=340, h=110),
+            node("s", "start", "complete(file: File)", 40, 40, w=300),
+            node("d1", "dec", "current != null ?", 60, 170, w=280, h=110),
+            node("e1", "end", "Return — nothing running", 480, 185, w=320),
+            node("p1", "proc", "destination = target", 40, 330, w=290, h=60),
+            node("d2", "dec", "destination == null ?", 60, 430, w=320, h=110),
+            node("p2", "proc", 'error("no destination")', 520, 450, w=300, h=60),
+            node("p3", "proc", "destination.delete()\nmove(file, destination)", 40, 600, w=360, h=80),
+            node("d3", "dec", "destination.length() <= 0 ?", 60, 720, w=360, h=110),
+            node("p4", "proc", 'error("The download came back empty")', 520, 745, w=380, h=60),
+            node("p5", "proc", "update { DONE, bytes = total = size }", 40, 890, w=400, h=60),
+            node("p6", "proc", "current = null · target = null · isRunning = false", 40, 990, w=450, h=60),
+            node("e2", "end", "Row DONE — a full bar", 40, 1080, w=290),
             node(
-                "p2",
+                "p7",
                 "proc",
-                'temp.delete()\nFAILED "The recorder captured nothing"',
-                520,
-                440,
-                w=380,
+                "destination?.delete()\nupdate { FAILED, error = message }",
+                960,
+                600,
+                w=420,
                 h=80,
             ),
-            node("e2", "end", "current = null — return", 520, 570, w=290),
-            node("d3", "dec", "temp.renameTo(target) ?", 55, 590, w=300, h=110),
             node(
-                "p3",
+                "p8",
                 "proc",
-                "runCatching { WebmIndex.index(target) }\n"
-                "the recorder wrote no index: no Duration,\nno Cues, an open-ended Segment",
-                40,
+                "current = null · target = null · isRunning = false",
+                960,
                 740,
-                w=460,
-                h=90,
+                w=450,
+                h=60,
             ),
-            node(
-                "p4b",
-                "proc",
-                "DONE · bytes = total = target.length()\nprogress = 1   → report 100 %",
-                40,
-                900,
-                w=460,
-                h=80,
-            ),
-            node("e3", "end", "current = null — return", 40, 1030, w=290),
-            node(
-                "p4",
-                "proc",
-                'temp.delete()\nFAILED "Could not finish the file"',
-                620,
-                900,
-                w=360,
-                h=80,
-            ),
-            node("e4", "end", "current = null — return", 620, 1030, w=290),
+            node("e3", "end", "Row FAILED — the target is gone", 960, 840, w=390),
             node(
                 "n1",
                 "note",
-                "A short recording is a short video, not a\n"
-                "failure — only an empty one is.\n\n"
-                "The row turns DONE only after the temp file has\n"
-                "been renamed into place *and* WebmIndex has\n"
-                "given it a seek bar, so a half-written or\n"
-                "unseekable file never looks finished.",
-                980,
-                310,
-                w=360,
+                "The file handed in is the whole download, so an\n"
+                "empty one is a failure rather than a very short\n"
+                "video — that is the check, not a size policy.\n\n"
+                "A rename when the two paths share a filesystem,\n"
+                "a copy when they do not; either way the target\n"
+                "only ever holds a finished file.",
+                520,
+                170,
+                w=430,
+                h=170,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "e1", "NO"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "d2"),
+            edge("d2", "p2", "YES — no path"),
+            edge("d2", "p3", "NO"),
+            edge("p3", "d3"),
+            edge("d3", "p4", "YES — empty"),
+            edge("d3", "p5", "NO"),
+            edge("p5", "p6"),
+            edge("p6", "e2"),
+            edge("p2", "p7"),
+            edge("p4", "p7"),
+            edge("p7", "p8"),
+            edge("p8", "e3"),
+        ],
+    ),
+    page(
+        "DownloadManager — giving up: fail() · cancelCurrent() · reject()",
+        meta="data/DownloadManager.kt — the parts belong to the caller; only the target is this class's",
+        h=980,
+        nodes=[
+            node("s", "start", "fail(message) · cancelCurrent()", 40, 40, w=400),
+            node("d1", "dec", "current != null ?", 60, 180, w=280, h=110),
+            node("e1", "end", "Return", 480, 195, w=170),
+            node("d2", "dec", "which caller ?", 60, 340, w=280, h=110),
+            node("p1", "proc", "update { FAILED, error = message }", 40, 520, w=370, h=60),
+            node(
+                "e2",
+                "end",
+                "current = null · target = null\nisRunning = false",
+                40,
+                630,
+                w=340,
+                h=80,
+            ),
+            node("p2", "proc", "target?.delete()\nupdate { CANCELLED }", 520, 520, w=310, h=80),
+            node(
+                "e3",
+                "end",
+                "current = null · target = null\nisRunning = false",
+                520,
+                660,
+                w=340,
+                h=80,
+            ),
+            node("s2", "start", "reject(videoId, title, kind, message)", 1020, 340, w=420),
+            node(
+                "p3",
+                "proc",
+                "add(DownloadItem(FAILED, error = message))",
+                1020,
+                490,
+                w=410,
+                h=70,
+            ),
+            node("e4", "end", "A red row says why, though nothing\nwas ever opened", 1020, 620, w=410, h=80),
+            node(
+                "n1",
+                "note",
+                "Neither of these deletes a part file: the fetch\n"
+                "that wrote them cleans up its own, whichever\n"
+                "way it ends. The one path this class owns is the\n"
+                "target named by begin().",
+                1020,
+                40,
+                w=420,
                 h=150,
             ),
         ],
         edges=[
             edge("s", "d1"),
             edge("d1", "e1", "NO"),
-            edge("d1", "p1", "YES"),
-            edge("p1", "d2"),
-            edge("d2", "p2", "YES — empty"),
-            edge("d2", "d3", "NO"),
-            edge("p2", "e2"),
-            edge("d3", "p3", "YES"),
-            edge("d3", "p4", "NO"),
-            edge("p3", "p4b"),
-            edge("p4b", "e3"),
-            edge("p4", "e4"),
+            edge("d1", "d2", "YES"),
+            edge("d2", "p1", "fail(message)"),
+            edge("d2", "p2", "cancelCurrent()"),
+            edge("p1", "e2"),
+            edge("p2", "e3"),
+            edge("s2", "p3"),
+            edge("p3", "e4"),
         ],
     ),
     page(
-        "DownloadManager — giving up: fail() · cancelCurrent() · reject()",
-        meta="data/DownloadManager.kt — the partial file always goes; reject() never opened one",
-        h=940,
-        nodes=[
-            node("s", "start", "fail(message) · cancelCurrent()", 40, 40, w=340),
-            node("d1", "dec", "current != null ?", 55, 160, w=280, h=110),
-            node("e1", "end", "Return", 470, 175, w=170),
-            node("p1", "proc", "closeOut()", 40, 320, w=200, h=60),
-            node("d2", "dec", "which caller ?", 55, 430, w=260, h=110),
-            node("p2", "proc", "temp.delete()\nFAILED · error = message", 40, 620, w=330, h=80),
-            node("e2", "end", "current = null", 40, 740, w=220),
-            node("p3", "proc", "temp.delete()\nCANCELLED", 520, 620, w=280, h=80),
-            node("e3", "end", "current = null", 520, 740, w=220),
-            node("s2", "start", "reject(videoId, title, kind, message)", 980, 430, w=340),
-            node(
-                "p4",
-                "proc",
-                "add(DownloadItem(status = FAILED,\nerror = message))",
-                980,
-                580,
-                w=340,
-                h=70,
-            ),
-            node("e4", "end", "A red row shows the refusal", 980, 700, w=310),
-        ],
-        edges=[
-            edge("s", "d1"),
-            edge("d1", "e1", "NO"),
-            edge("d1", "p1", "YES"),
-            edge("p1", "d2"),
-            edge("d2", "p2", "fail(message)"),
-            edge("d2", "p3", "cancelCurrent()"),
-            edge("p2", "e2"),
-            edge("p3", "e3"),
-            edge("s2", "p4"),
-            edge("p4", "e4"),
-        ],
-    ),
-    page(
-        "DownloadManager.refreshFromDisk() — index the folder, then read it",
+        "DownloadManager.refreshFromDisk() — read the folder, then delete()",
         meta="data/DownloadManager.kt — no index file: the file name is the index",
         h=1180,
         nodes=[
-            node("s", "start", "refreshFromDisk()  ·  suspend", 40, 40, w=330),
+            node("s", "start", "refreshFromDisk()  ·  suspend", 40, 40, w=350),
             node(
                 "p0",
                 "proc",
                 "withContext(Dispatchers.IO) {\n"
-                "  every .webm / .mp4 / .m4a → WebmIndex.index(it)\n"
+                "  every .webm → WebmIndex.index(it)\n"
                 "}   ← one pass per file, off the caller's frame",
                 40,
                 160,
-                w=500,
+                w=470,
                 h=90,
             ),
             node(
@@ -441,7 +418,7 @@ PAGES["data_DownloadManager"] = [
                 "  .filter { isFile && extension in {webm, mp4, m4a} }",
                 40,
                 300,
-                w=470,
+                w=480,
                 h=70,
             ),
             node(
@@ -452,18 +429,18 @@ PAGES["data_DownloadManager"] = [
                 'name = stem minus a trailing .audio / .video',
                 40,
                 420,
-                w=500,
+                w=520,
                 h=90,
             ),
             node("p3", "proc", '(id, title) = splitName(name)   // on " — "', 40, 560, w=400, h=60),
             node(
                 "p4",
                 "proc",
-                "DownloadItem(DONE, bytes = total = file.length(),\nprogress = 1, path = …)",
+                "DownloadItem(DONE, bytes = total = file.length(), path = …)",
                 40,
                 660,
-                w=440,
-                h=70,
+                w=460,
+                h=60,
             ),
             node(
                 "p5",
@@ -471,46 +448,39 @@ PAGES["data_DownloadManager"] = [
                 "sortedBy { title.lowercase() }\n"
                 "_items = found + live     // live = rows that are not DONE",
                 40,
-                780,
-                w=470,
+                770,
+                w=490,
                 h=80,
             ),
-            node("e", "end", "Folder and in-flight rows in one list", 40, 910, w=350),
-            node("s2", "start", "delete(item)", 1080, 560, w=190),
-            node(
-                "p6",
-                "proc",
-                "path.isNotEmpty() → File(path).delete()",
-                1080,
-                660,
-                w=370,
-                h=60,
-            ),
+            node("e", "end", "The folder and the in-flight rows in one list", 40, 900, w=430),
+            node("s2", "start", "delete(item)", 1080, 560, w=200),
+            node("p6", "proc", "path.isNotEmpty() → File(path).delete()", 1080, 660, w=390, h=60),
             node(
                 "p7",
                 "proc",
                 "_items = filterNot { same videoId && same path }",
                 1080,
                 770,
-                w=420,
+                w=440,
                 h=60,
             ),
-            node("e5", "end", "Row gone", 1080, 880, w=160),
+            node("e5", "end", "Row gone", 1080, 880, w=180),
             node(
                 "n1",
                 "note",
                 "Titles come back from the file name, so a\n"
-                "download survives a restart with no index\n"
-                "to keep in sync. Rows still RUNNING are\n"
+                "download survives a restart with nothing to\n"
+                "keep in sync. Rows that are not DONE are\n"
                 "carried across untouched.\n\n"
-                "The indexing pass is what makes an older\n"
-                "download seekable: a file written before\n"
-                "WebmIndex existed is fixed in place here,\n"
-                "and a second pass over it is a no-op.",
+                "Only the .webm files are indexed: those were\n"
+                "recorded by an older build and carry no\n"
+                "seek bar. An MP4 or an M4A written by the\n"
+                "muxer is already seekable, so the pass over it\n"
+                "would be work with no effect.",
                 1080,
                 160,
-                w=380,
-                h=190,
+                w=430,
+                h=250,
             ),
         ],
         edges=[
@@ -527,18 +497,17 @@ PAGES["data_DownloadManager"] = [
         ],
     ),
     page(
-        "DownloadItem.fraction · sanitize · splitName",
+        "DownloadItem.fraction · sanitize · splitName · move · extension",
         meta="data/DownloadManager.kt — the small pure helpers",
-        h=620,
+        h=760,
         nodes=[
             node("r", "group", "data/DownloadManager.kt", 560, 30, w=280, h=60),
             node(
                 "g1",
                 "group",
                 "DownloadItem.fraction\n"
-                "progress >= 0 → progress.coerceIn(0, 1)\n"
-                "total    > 0 → bytes / total\n"
-                "else         → 0f",
+                "total > 0 → bytes / total, clamped to 0…1\n"
+                "else      → 0f",
                 40,
                 180,
                 w=380,
@@ -566,13 +535,31 @@ PAGES["data_DownloadManager"] = [
                 h=130,
             ),
             node(
+                "g4",
+                "group",
+                "move(from, to)\nrenameTo, else copy then delete",
+                40,
+                380,
+                w=380,
+                h=90,
+            ),
+            node(
+                "g5",
+                "group",
+                'extension(kind)\nAUDIO → "m4a"\nelse  → "mp4"',
+                500,
+                380,
+                w=380,
+                h=90,
+            ),
+            node(
                 "n1",
                 "note",
-                "fraction is what the progress bar reads:\n"
-                "the page's own position is preferred, and the\n"
-                "byte count is only a fallback for builds that\n"
-                "reported no position at all.",
-                40,
+                "fraction is what the bar in the Downloads list\n"
+                "reads, and it is only ever the byte count: a\n"
+                "row whose total is still unknown shows an\n"
+                "empty bar rather than a guess.",
+                960,
                 380,
                 w=420,
                 h=120,
@@ -582,9 +569,12 @@ PAGES["data_DownloadManager"] = [
             edge("r", "g1", "", dashed=True),
             edge("r", "g2", "", dashed=True),
             edge("r", "g3", "", dashed=True),
+            edge("r", "g4", "", dashed=True),
+            edge("r", "g5", "", dashed=True),
         ],
     ),
 ]
+
 
 
 # ------------------------------------------------------------- webm indexing

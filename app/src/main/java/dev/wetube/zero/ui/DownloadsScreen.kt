@@ -40,11 +40,11 @@ import dev.wetube.zero.ui.theme.ZeroPalette
 import dev.wetube.zero.web.WebEngine
 
 /**
- * What has been recorded off YouTube, and what is being recorded right now.
+ * What has been kept off YouTube, and what is being fetched right now.
  *
- * Recording is real time and needs the picture running, so this list is as much
- * a progress report as a library: a row that is filling up means the video is
- * playing, and its stop button is how the recording is ended early.
+ * A download is a copy of the files YouTube mints, so it needs neither the
+ * picture running nor the app in front: the row fills up on its own and its
+ * stop button is how it is ended early.
  */
 @Composable
 fun DownloadsScreen(
@@ -70,8 +70,8 @@ fun DownloadsScreen(
             )
             Text(
                 text = "Tap the download button on the watch screen to keep a video or " +
-                    "its audio. It records while the video plays, so a long one takes " +
-                    "as long as it runs. Progress lives here.",
+                    "its audio. The file is fetched from YouTube, so it lands as fast as " +
+                    "the connection allows. Progress lives here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = ZeroPalette.Muted,
                 modifier = Modifier.padding(top = 8.dp),
@@ -136,7 +136,7 @@ private fun DownloadRow(
                 }
                 Spacer(Modifier.width(8.dp))
                 when (item.status) {
-                    // Ends the recording early and keeps what was written.
+                    // Ends the download early and throws the partial file away.
                     DownloadStatus.RUNNING, DownloadStatus.QUEUED -> IconButton(onClick = onStop) {
                         Icon(Icons.Filled.Close, contentDescription = "Stop", tint = ZeroPalette.Muted)
                     }
