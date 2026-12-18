@@ -438,7 +438,7 @@ asserts the packaged manifest against the workflow's `WETUBE_VERSION_*` values, 
 Pushing a `v*` tag is the whole release:
 
 ```sh
-git tag v0.2.6 && git push origin v0.2.6
+git tag v0.2.7 && git push origin v0.2.7
 ```
 
 The `android` job builds and verifies both APKs; the `publish` job (the only job with
