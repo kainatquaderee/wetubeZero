@@ -146,6 +146,33 @@ browser.webRequest.onBeforeRequest.addListener(
   ['blocking']
 );
 
+/*
+ * Google's sign-in rejects an engine that sends a Chrome User-Agent while
+ * exposing Gecko's JS surface ("This browser or app may not be secure"). On
+ * Google's account hosts only, send the truthful Firefox Android UA this
+ * engine actually is; YouTube keeps the Chrome UA the page expects.
+ */
+const GOOGLE_ACCOUNTS = {
+  urls: ['*://accounts.google.com/*', '*://accounts.youtube.com/*']
+};
+const FIREFOX_UA =
+  'Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0';
+
+browser.webRequest.onBeforeSendHeaders.addListener(
+  function (d) {
+    const headers = d.requestHeaders;
+    if (!headers) return {};
+    for (let i = 0; i < headers.length; i++) {
+      if (headers[i].name.toLowerCase() === 'user-agent') {
+        headers[i].value = FIREFOX_UA;
+      }
+    }
+    return { requestHeaders: headers };
+  },
+  GOOGLE_ACCOUNTS,
+  ['blocking', 'requestHeaders']
+);
+
 /* ------------------------------------------------------------------ upstream */
 
 function sendToNative(message) {

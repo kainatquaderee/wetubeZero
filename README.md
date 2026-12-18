@@ -166,6 +166,12 @@ Google returns to YouTube with `?authuser=N` (`accounts.google.com` and
   to `ACCEPT_NONE` and reloads `HOME_URL` with no `authuser`; leaving guest restores the
   signed-in cookie rule and `accountUrl(HOME_URL)`. The single session and view are never
   detached.
+- Google's account hosts get a truthful **Firefox Android User-Agent** instead of the
+  Chrome UA YouTube uses: `bg.js` rewrites the `User-Agent` request header on
+  `accounts.google.com` / `accounts.youtube.com` via `webRequest.onBeforeSendHeaders`,
+  and `page.js` mirrors the same value in `navigator.userAgent` on `accounts.google.com`.
+  Otherwise Google rejects the mismatch between a Chrome UA and Gecko's JS surface
+  ("Couldn't sign you in — This browser or app may not be secure").
 
 The bridge is **top-frame only**: both `relay.js` and the page script post only when
 they are the top frame, the page stamps each message `top=1`, and `WebEngine` rejects

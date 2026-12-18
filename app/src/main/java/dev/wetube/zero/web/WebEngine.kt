@@ -1858,7 +1858,9 @@ class WebEngine(
         /**
          * A plain Chrome-on-Android UA. YouTube sniffs the browser and answers the
          * default engine UA with a degraded page; sending the UA real Chrome
-         * sends gets us the app real Chrome gets.
+         * sends gets us the app real Chrome gets. Google's account hosts get the
+         * truthful Firefox Android UA instead (see `bg.js` / `page.js`), because
+         * Google rejects a Chrome UA without Chrome's client hints.
          */
         private const val MOBILE_UA =
             "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +

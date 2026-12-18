@@ -65,6 +65,24 @@
   var IS_GOOGLE = /(^|\.)accounts\.google\.com$/.test(location.hostname);
 
   /*
+   * Google refuses to sign in an engine that claims to be Chrome but lacks
+   * Chrome's client hints and JS surface ("This browser or app may not be
+   * secure"). The network layer sends a truthful Firefox Android User-Agent on
+   * Google's account hosts (see `bg.js`); mirror it in `navigator.userAgent` so
+   * the page's own script sees one consistent browser.
+   */
+  var FIREFOX_UA =
+    'Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0';
+  if (IS_GOOGLE) {
+    try {
+      Object.defineProperty(Navigator.prototype, 'userAgent', {
+        get: function () { return FIREFOX_UA; },
+        configurable: true
+      });
+    } catch (_) {}
+  }
+
+  /*
    * How long a click inside the mini box is ignored after the host has aimed a
    * real touch at the player. It mirrors the host's own window, `TAP_GUARD_MS`.
    */

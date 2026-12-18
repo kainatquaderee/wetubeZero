@@ -2040,7 +2040,7 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
     page(
         "bg.js — the native port and the request-layer ad blocker",
         meta="assets/web_extensions/wetubezero/bg.js — the only script allowed to talk to the app",
-        h=1350,
+        h=1450,
         nodes=[
             node("s", "start", "bg.js loads", 40, 40, w=240),
             node(
@@ -2074,12 +2074,24 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
                 h=120,
             ),
             node(
+                "p2b",
+                "proc",
+                "onBeforeSendHeaders (blocking):\n"
+                "  accounts.google.com / accounts.youtube.com\n"
+                "  User-Agent -> Firefox 140 Android UA\n"
+                "  // YouTube keeps the Chrome UA",
+                40,
+                470,
+                w=420,
+                h=120,
+            ),
+            node(
                 "p3",
                 "proc",
                 "connectNative('wetubezero.bridge')\n"
                 "retry in 250 ms until it opens",
                 40,
-                490,
+                620,
                 w=420,
                 h=90,
             ),
@@ -2090,7 +2102,7 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
                 "  m.ctl === 'adblock' -> adBlock = m.enabled\n"
                 "  else sendToPage(m)",
                 40,
-                630,
+                760,
                 w=420,
                 h=110,
             ),
@@ -2101,7 +2113,7 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
                 "  page = connection\n"
                 "  on message -> sendToNative(m)",
                 40,
-                790,
+                920,
                 w=420,
                 h=110,
             ),
@@ -2112,7 +2124,7 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
                 "queue (200 / 50) while the far\n"
                 "end is not open yet",
                 40,
-                950,
+                1080,
                 w=420,
                 h=100,
             ),
@@ -2121,7 +2133,7 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
                 "end",
                 "Both channels open lazily,\nneither loses a message",
                 40,
-                1090,
+                1220,
                 w=420,
             ),
             node(
@@ -2144,7 +2156,8 @@ PAGES["assets_web_extensions_wetubezero_bg"] = [
             edge("d0", "p1", "YES"),
             edge("d0", "p2", "NO"),
             edge("p1", "p3"),
-            edge("p2", "p3"),
+            edge("p2", "p2b"),
+            edge("p2b", "p3"),
             edge("p3", "p4"),
             edge("p4", "p5"),
             edge("p5", "p6"),
@@ -2196,11 +2209,12 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "pc2",
                 "proc",
                 "var IS_GOOGLE = hostname === 'accounts.google.com'\n"
-                "// the chooser and the sign-in form live here",
+                "if (IS_GOOGLE) Navigator.prototype.userAgent\n"
+                "  -> Firefox 140 Android UA (matches bg.js header)",
                 40,
                 555,
                 w=440,
-                h=72,
+                h=100,
             ),
             node(
                 "pd",
