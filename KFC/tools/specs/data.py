@@ -15,7 +15,7 @@ PAGES["data_Settings"] = [
             node(
                 "p2",
                 "proc",
-                "write(next): prefs.edit()\n  .putBoolean/putInt/putFloat/putString ×22\n  .apply()",
+                "write(next): prefs.edit()\n  .putBoolean/putInt/putFloat/putString ×23\n  .apply()",
                 40,
                 290,
                 w=340,
@@ -94,7 +94,7 @@ PAGES["data_Settings"] = [
         ],
     ),
     page(
-        "AppSettings — the 22 persisted fields",
+        "AppSettings — the 23 persisted fields",
         meta="data/Settings.kt — SharedPreferences file 'wetubezero'",
         h=900,
         nodes=[
@@ -120,7 +120,7 @@ PAGES["data_Settings"] = [
             node(
                 "g3",
                 "group",
-                "Shell\npremiumChrome · holdToSpeed\nkeepScreenOn · startPage · downloadLimitMb\ndisclaimerAccepted · guest",
+                "Shell\npremiumChrome · holdToSpeed\nkeepScreenOn · startPage · downloadLimitMb\ndisclaimerAccepted · guest · authUser",
                 960,
                 180,
                 w=380,

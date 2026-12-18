@@ -145,6 +145,46 @@ private fun queryValue(query: String?, key: String): String? =
         runCatching { URLDecoder.decode(pair.substring(eq + 1), "UTF-8") }.getOrNull()
     }
 
+/** The YouTube app hosts that accept Google's `authuser` account index. */
+private fun isYoutubeAppUrl(parsed: URL): Boolean {
+    if (parsed.protocol != "https" && parsed.protocol != "http") return false
+    val host = parsed.host?.lowercase()?.removePrefix("www.") ?: return false
+    return host == "youtube.com" || host == "m.youtube.com"
+}
+
+/** The account index a YouTube address names, or null when it names none. */
+fun authUserOf(url: String?): Int? {
+    if (url.isNullOrBlank()) return null
+    val parsed = runCatching { URL(url) }.getOrNull() ?: return null
+    if (!isYoutubeAppUrl(parsed)) return null
+    return queryValue(parsed.query, "authuser")?.toIntOrNull()?.takeIf { it >= 0 }
+}
+
+/**
+ * Puts Google's chosen account index on a YouTube address.
+ *
+ * Google's chooser returns to `m.youtube.com/?authuser=N`, and YouTube honours
+ * that index only for the request carrying it: a later load without it falls
+ * straight back to account 0. The host therefore keeps the index and restores
+ * it on every YouTube address it loads. Account 0 has no parameter of its own —
+ * Google's own return for row 0 drops it — so 0 strips it, and Google's pages
+ * (including `accounts.youtube.com`) are never rewritten.
+ */
+fun withAuthUser(url: String, index: Int): String {
+    val parsed = runCatching { URL(url) }.getOrNull() ?: return url
+    if (!isYoutubeAppUrl(parsed)) return url
+    val hashAt = url.indexOf('#')
+    val fragment = if (hashAt >= 0) url.substring(hashAt) else ""
+    val beforeHash = if (hashAt >= 0) url.substring(0, hashAt) else url
+    val queryAt = beforeHash.indexOf('?')
+    val base = if (queryAt >= 0) beforeHash.substring(0, queryAt) else beforeHash
+    val query = if (queryAt >= 0) beforeHash.substring(queryAt + 1) else ""
+    val kept = query.split('&').filter { it.isNotEmpty() && it.substringBefore('=') != "authuser" }
+    val pairs = if (index > 0) kept + "authuser=$index" else kept
+    val queryString = if (pairs.isEmpty()) "" else "?" + pairs.joinToString("&")
+    return base + queryString + fragment
+}
+
 /**
  * Schemes that belong to some other app. Everything http(s) stays inside the
  * browser so the browse session (and its PO tokens) is never handed off.

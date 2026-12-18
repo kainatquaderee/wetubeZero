@@ -47,7 +47,7 @@ app/src/main/java/dev/wetube/zero/
   ZeroApp.kt               object Zero — the process-wide singletons
   MainActivity.kt          URL routing, deep links, keep-screen-on, permissions
   core/Urls.kt             tab URLs, deep-link + video-id parsing, Shorts detection
-  data/Settings.kt         20 settings, SharedPreferences-backed, exposed as a StateFlow
+  data/Settings.kt         23 settings, SharedPreferences-backed, exposed as a StateFlow
   data/DownloadManager.kt  the saved-file store: names, progress, delete, prune
   net/SponsorBlock.kt      OkHttp + org.json
   net/ReturnYouTubeDislike.kt
@@ -142,6 +142,30 @@ The host pushes down through `window.__wz.cmd({cmd, arg})`:
 that does not reach the page at all: it is marked `ctl` and stops in `bg.js`. `reload` is a page command only for
 compatibility — the host's own `WebEngine.reload()` is native-first (`GeckoSession.reload()`, or `loadUri(HOME_URL)`
 for a blank address), so it still works when the page bridge is dead.
+
+### Accounts and guest
+
+The app does not touch YouTube's cookies to switch accounts. Tapping the account card
+opens Google's own account chooser in the same engine session; the user picks a row and
+Google returns to YouTube with `?authuser=N` (`accounts.google.com` and
+`accounts.youtube.com` are never rewritten).
+
+- `WebEngine.noteAuthUser(url)` watches `onPageStart`/`onLocationChange`: it reads an
+  explicit `authuser=N`, and treats a YouTube landing right after a Google host with no
+  parameter as row 0. The chosen index is persisted as `AppSettings.authUser`
+  (`wetubezero`/`auth_user`) and pushed to the page inside the settings JSON.
+- `Urls.withAuthUser(url, index)` / `WebEngine.accountUrl(url)` put `authuser=N` on every
+  host load (Home, deep links, refresh, reload-after-crash) when `index > 0`, strip it
+  for account 0 and leave Google/lookalike hosts alone.
+- Page-initiated navigation keeps it too: `page.js`'s `withAccount(href)` (used by
+  `openVideo()`'s full-load fallback and `cmd('navigate')`) plus a patch of
+  `History.prototype.pushState`/`replaceState`, so YouTube's router cannot persist a
+  stripped URL as a history entry. `onLoadRequest` re-issues a mismatched YouTube
+  navigation through `accountUrl()` as a second guard.
+- **Guest** is a cookie door, not a second profile: `setGuest(true)` flips the cookie rule
+  to `ACCEPT_NONE` and reloads `HOME_URL` with no `authuser`; leaving guest restores the
+  signed-in cookie rule and `accountUrl(HOME_URL)`. The single session and view are never
+  detached.
 
 The bridge is **top-frame only**: both `relay.js` and the page script post only when
 they are the top frame, the page stamps each message `top=1`, and `WebEngine` rejects
@@ -293,7 +317,7 @@ second tap cannot be read as "pause the Short I just started".
 | Theme | A palette pushed into the page's CSS plus the Compose palette |
 | Hide Shorts / mature content | Injected CSS |
 | Deep links | `/watch`, `/shorts` and `youtu.be` are offered to the app on tap; **Share → wetubeZero** works from any app |
-| Settings + backup | 20 settings, JSON export/import via the clipboard |
+| Settings + backup | 23 settings, JSON export/import via the clipboard |
 | Downloads | YouTube's own mints are fetched straight to disk and muxed into one `MP4`, or the sound alone as `M4A` |
 | Offline playback | A saved file plays in a native media3 player, with no network |
 | Casting / DLNA | **not ported** |
@@ -390,7 +414,7 @@ asserts the packaged manifest against the workflow's `WETUBE_VERSION_*` values, 
 Pushing a `v*` tag is the whole release:
 
 ```sh
-git tag v0.2.2 && git push origin v0.2.2
+git tag v0.2.3 && git push origin v0.2.3
 ```
 
 The `android` job builds and verifies both APKs; the `publish` job (the only job with

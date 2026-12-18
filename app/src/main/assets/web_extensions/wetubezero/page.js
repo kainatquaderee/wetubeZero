@@ -169,6 +169,52 @@
   }
 
   /*
+   * Keeps the selected Google account on a navigation the page starts itself.
+   *
+   * YouTube honours `authuser=N` only on the request that carries it, so a full
+   * navigation to `/watch?v=...` from an account-1 page would quietly land on
+   * account 0. The value comes from this page's address when it is there, and
+   * from the host's last settings push when YouTube's router has already
+   * rewritten the address without it.
+   */
+  function withAccount(href) {
+    try {
+      var target = new URL(href, location.href);
+      if (!/(^|\.)youtube\.com$/.test(target.hostname)) return href;
+      var here = /[?&]authuser=(\d+)/.exec(location.search || '');
+      var settings = readSettings();
+      var n = here ? Number(here[1]) : (settings && Number(settings.authUser)) || 0;
+      target.searchParams.delete('authuser');
+      if (n > 0) target.searchParams.set('authuser', String(n));
+      return target.pathname + target.search + target.hash;
+    } catch (_) {
+      return href;
+    }
+  }
+
+  /*
+   * Keeps the account in the address bar, and therefore in history.
+   *
+   * YouTube's router rewrites the address without `authuser` as soon as a page
+   * boots. That is harmless while the same document stays alive, but a later
+   * full-page history step (back out of a deep-linked video) would reload the
+   * stripped address and quietly land on account 0. Patching the two History
+   * methods YouTube uses is what makes the saved entry keep the chosen account.
+   */
+  (function () {
+    if (!IS_YT || typeof History === 'undefined') return;
+    ['pushState', 'replaceState'].forEach(function (name) {
+      var original = History.prototype[name];
+      if (typeof original !== 'function') return;
+      History.prototype[name] = function (data, title, url) {
+        var next = typeof url === 'string' ? withAccount(url) : url;
+        if (typeof next === 'string') return original.call(this, data, title, next);
+        return original.call(this, data, title);
+      };
+    });
+  })();
+
+  /*
    * Down messages: the relay's `hello`, a command, or a reply to one. Installed
    * before anything can be sent, so no reply is ever missed.
    */
@@ -1308,7 +1354,7 @@
     // through. Everywhere else — a cold start on Home, a Shorts feed, a channel
     // page — the document is navigated outright, which is what this always did.
     if (!currentVideoId() || shortsId()) {
-      location.href = '/watch?v=' + encodeURIComponent(id);
+      location.href = withAccount('/watch?v=' + encodeURIComponent(id));
       return 'load';
     }
     var host = document.querySelector('ytm-single-column-watch-next-results-renderer') ||
@@ -1329,7 +1375,7 @@
     }
     // Relative on purpose: it resolves against whatever YouTube origin the
     // document is on rather than assuming one.
-    location.href = '/watch?v=' + encodeURIComponent(id);
+    location.href = withAccount('/watch?v=' + encodeURIComponent(id));
     return 'load';
   }
 
@@ -1461,7 +1507,7 @@
       // the document survives; navigate outright when it does not. See openVideo.
       case 'open': return openVideo(String(arg || ''));
       case 'comments': return comments(String(arg || 'open'));
-      case 'navigate': location.href = String(arg); return true;
+      case 'navigate': location.href = withAccount(String(arg)); return true;
       case 'back': history.back(); return true;
       case 'forward': history.forward(); return true;
       case 'reload': location.reload(); return true;

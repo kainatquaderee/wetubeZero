@@ -46,6 +46,16 @@ data class AppSettings(
      */
     val guest: Boolean = false,
     /**
+     * Google's account index (`authuser`) for the signed-in session.
+     *
+     * Not an identity or a credential — just which of Google's already-signed-in
+     * accounts YouTube should use. Google's chooser returns with it in the URL,
+     * and YouTube forgets it on the next navigation, so the chosen index is kept
+     * here and put back on every YouTube load by the engine. 0 is the default
+     * account slot, which Google addresses by leaving the parameter off.
+     */
+    val authUser: Int = 0,
+    /**
      * Whether the first-run notice has been read.
      *
      * False on a fresh install, and once more after "Reset everything", so the
@@ -99,6 +109,7 @@ class SettingsStore(context: Context) {
         startPage = prefs.getString("start_page", "home").orEmpty(),
         downloadLimitMb = prefs.getInt("download_limit_mb", 0),
         guest = prefs.getBoolean("guest", false),
+        authUser = prefs.getInt("auth_user", 0),
         disclaimerAccepted = prefs.getBoolean("disclaimer_accepted", false),
     )
 
@@ -125,6 +136,7 @@ class SettingsStore(context: Context) {
             .putString("start_page", s.startPage)
             .putInt("download_limit_mb", s.downloadLimitMb)
             .putBoolean("guest", s.guest)
+            .putInt("auth_user", s.authUser)
             .putBoolean("disclaimer_accepted", s.disclaimerAccepted)
             .apply()
     }

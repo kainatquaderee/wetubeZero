@@ -11,7 +11,9 @@ import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
 import dev.wetube.zero.core.HOME_URL
+import dev.wetube.zero.core.authUserOf
 import dev.wetube.zero.core.isExternalUrl
+import dev.wetube.zero.core.withAuthUser
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.ContentBlocking
 import org.mozilla.geckoview.GeckoResult
@@ -43,6 +45,7 @@ import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 import org.json.JSONObject
 import java.io.File
+import java.net.URL
 import java.util.ArrayDeque
 
 /** Which costume the single page is wearing. */
@@ -124,11 +127,11 @@ data class ChannelInfo(
 /**
  * The signed-in account, as the You page's own header holds it.
  *
- * The account belongs to Google, so nothing here is stored: this is what
+ * The identity belongs to Google, so nothing here is stored: this is what
  * `/feed/you` was rendering at the moment it last spoke, and it is replaced the
  * next time it speaks. Switching accounts is a real navigation on Google's own
- * chooser — see the accounts overlay in the UI — so there is no second copy of
- * an identity to keep in step.
+ * chooser — see the accounts overlay in the UI — and only the chosen `authuser`
+ * index is remembered so later host loads stay on that account.
  */
 data class AccountInfo(
     val name: String = "",
@@ -318,6 +321,8 @@ class WebEngine(
     private var lastVideoId = ""
     /** The last page kind the document reported, so only a change is an event. */
     private var lastKind = ""
+    /** True while the top-level page is one of Google's accounts pages. */
+    private var sawGoogleHost = false
     /**
      * The Short the last stall tap was spent on, and when it was spent.
      *
@@ -465,7 +470,55 @@ class WebEngine(
     // -------------------------------------------------------------- host side
 
     fun load(url: String) {
-        main.post { session.loadUri(url) }
+        main.post { session.loadUri(accountUrl(url)) }
+    }
+
+    /**
+     * The address a host load should actually use: YouTube gets the selected
+     * account index back, Google's own pages are left untouched, and guest mode
+     * carries no account at all.
+     */
+    private fun accountUrl(url: String): String =
+        withAuthUser(url, if (_guest.value) 0 else settings.current.authUser)
+
+    /**
+     * Follows Google's chooser return and remembers which account it picked.
+     *
+     * A return with `authuser=N` names its row; a return without it came from
+     * row 0 after Google's SetSID hop and means the default account. Only the
+     * YouTube page after a Google page is read that way — an ordinary in-page
+     * URL change without the parameter must not reset the remembered account.
+     */
+    private fun noteAuthUser(url: String?) {
+        val raw = url.orEmpty()
+        if (raw.isBlank()) return
+        val host = runCatching { URL(raw).host }.getOrNull()?.lowercase()?.removePrefix("www.")
+            ?: return
+        if (host == "accounts.google.com") {
+            sawGoogleHost = true
+            return
+        }
+        if (host != "youtube.com" && host != "m.youtube.com") {
+            // `accounts.youtube.com` is Google's SetSID hop in the middle of a
+            // switch; any other site means the detour is over without a pick.
+            if (host != "accounts.youtube.com") sawGoogleHost = false
+            return
+        }
+        if (_guest.value) {
+            sawGoogleHost = false
+            return
+        }
+        val picked = authUserOf(raw)
+        if (picked != null) {
+            if (picked != settings.current.authUser) {
+                settings.update { it.copy(authUser = picked) }
+            }
+        } else if (sawGoogleHost) {
+            if (settings.current.authUser != 0) {
+                settings.update { it.copy(authUser = 0) }
+            }
+        }
+        sawGoogleHost = false
     }
 
     /**
@@ -524,13 +577,16 @@ class WebEngine(
         val target = _url.value
         if (!session.isOpen) {
             Bridge.runtime?.let { session.open(it) }
-            session.loadUri(target.takeIf { it.isNotBlank() && it != "about:blank" } ?: HOME_URL)
+            session.loadUri(
+                accountUrl(target.takeIf { it.isNotBlank() && it != "about:blank" } ?: HOME_URL),
+            )
             return
         }
         if (target.isBlank() || target == "about:blank") {
-            session.loadUri(HOME_URL)
+            session.loadUri(accountUrl(HOME_URL))
         } else {
-            session.reload()
+            val wanted = accountUrl(target)
+            if (wanted != target) session.loadUri(wanted) else session.reload()
         }
     }
 
@@ -566,7 +622,7 @@ class WebEngine(
 
     fun goHome() {
         setMode(PageMode.BROWSE)
-        main.post { session.loadUri(HOME_URL) }
+        main.post { session.loadUri(accountUrl(HOME_URL)) }
     }
 
     /**
@@ -945,7 +1001,8 @@ class WebEngine(
             append("\"adAutoSkip\":").append(s.adAutoSkip).append(',')
             append("\"hideShorts\":").append(s.hideShorts).append(',')
             append("\"showMature\":").append(s.showMature).append(',')
-            append("\"premiumChrome\":").append(s.premiumChrome)
+            append("\"premiumChrome\":").append(s.premiumChrome).append(',')
+            append("\"authUser\":").append(if (_guest.value) 0 else s.authUser)
             append('}')
         }
     }
@@ -1593,6 +1650,7 @@ class WebEngine(
             hasUserGesture: Boolean,
         ) {
             _url.value = url.orEmpty()
+            noteAuthUser(url)
         }
 
         override fun onCanGoBack(session: GeckoSession, canGoBack: Boolean) {
@@ -1614,6 +1672,17 @@ class WebEngine(
             if (isExternalUrl(url)) {
                 openExternally(url)
                 return GeckoResult.fromValue(AllowOrDeny.DENY)
+            }
+            // A full navigation the page starts itself has to carry the chosen
+            // account too, or YouTube answers it as account 0. Google's own
+            // return is left exactly as Google wrote it: that address is what
+            // noteAuthUser reads to learn which row was picked.
+            if (!sawGoogleHost) {
+                val wanted = accountUrl(url)
+                if (wanted != url) {
+                    main.post { session.loadUri(wanted) }
+                    return GeckoResult.fromValue(AllowOrDeny.DENY)
+                }
             }
             return GeckoResult.fromValue(AllowOrDeny.ALLOW)
         }
@@ -1641,6 +1710,7 @@ class WebEngine(
         override fun onPageStart(session: GeckoSession, url: String) {
             ready = false
             _url.value = url
+            noteAuthUser(url)
         }
     }
 

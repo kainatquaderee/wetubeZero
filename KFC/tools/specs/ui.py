@@ -201,7 +201,7 @@ PAGES["ui_App"] = [
             node(
                 "p4",
                 "proc",
-                "Google runs its own setosid POST\nwith its own token inside the page",
+                "Google runs its own setosid POST and\nreturns with authuser=N (row 0 returns\nwithout it)",
                 600,
                 580,
                 w=380,
@@ -210,7 +210,7 @@ PAGES["ui_App"] = [
             node(
                 "e1",
                 "end",
-                "YouTube loads: the ready event closes\nthe overlay and reloads /feed/you",
+                "YouTube loads: noteAuthUser() persists the\nchosen index; ready closes the overlay and\nreloads /feed/you?authuser=N",
                 600,
                 710,
                 w=420,
@@ -250,6 +250,7 @@ PAGES["ui_App"] = [
             node("n2", "note", "There is no current-account marker in the\nchooser's DOM. The tick is decided by\nmatching the row's name and email against\nthe identity the /feed/you page reported.", 1080, 360, w=440, h=130),
             node("n3", "note", "Everything stays in the single session:\nno cookie editing, no Profile swap, no\nrebuild — so an account can be switched\nwithout playback being interrupted and\nwithout the one-never-detached-view rule\nbeing broken.", 1080, 530, w=440, h=170),
             node("n4", "note", "Google's form is the only place to type\ncredentials, so sign-in is its page under\nour bar. cmd() answers '' while the page\nis Google's, so no wz-* class and no\nplayer command can land on the form.", 1080, 740, w=440, h=160),
+            node("n5", "note", "After the pick, noteAuthUser() reads authuser=N\n(or its absence for row 0) and persists\nAppSettings.authUser. Every later host load restores\nthe index; withAccount(), the History patch and the\nonLoadRequest pin keep it on page-started\nnavigations too.", 1080, 930, w=440, h=180),
         ],
         edges=[
             edge("s", "p1"),
@@ -266,6 +267,82 @@ PAGES["ui_App"] = [
             edge("p6", "e3"),
             edge("d3", "e4", "NO"),
             edge("e4", "d1", "", dashed=True),
+        ],
+    ),
+    page(
+        "toggleGuest() — guest is a cookie door, not a second session",
+        meta="ui/App.kt + web/WebEngine.kt — guest flips the cookie rule; the shell reloads Home",
+        h=850,
+        nodes=[
+            node("s", "start", "guest row tapped in Accounts / You", 40, 40, w=420),
+            node(
+                "p1",
+                "proc",
+                "next = !guest\n"
+                "engine.setGuest(next)\n"
+                "// _guest StateFlow + settings.guest\n"
+                "// cookie rule: guest ACCEPT_NONE /\n"
+                "// signed in ACCEPT_ALL",
+                40,
+                160,
+                w=480,
+                h=130,
+            ),
+            node(
+                "p2",
+                "proc",
+                "overlay = null\n"
+                "accountsSignIn = false\n"
+                "tab = ZeroTab.HOME\n"
+                "pageScreen = null\n"
+                "surface = Surface.BROWSE",
+                40,
+                330,
+                w=440,
+                h=130,
+            ),
+            node(
+                "p3",
+                "proc",
+                "engine.load(HOME_URL)\n"
+                "// guest -> no authuser, signed out\n"
+                "// signed in -> accountUrl restores authUser",
+                40,
+                500,
+                w=480,
+                h=90,
+            ),
+            node("e", "end", "Home reloaded under the new cookie rule", 40, 650, w=460),
+            node(
+                "n1",
+                "note",
+                "The single engine session is kept; setGuest()\n"
+                "only flips GeckoView's cookie behavior and does\n"
+                "not navigate. The shell reloads Home because the\n"
+                "page on screen was fetched under the other one.",
+                620,
+                150,
+                w=460,
+                h=160,
+            ),
+            node(
+                "n2",
+                "note",
+                "No cookies are deleted, no Profile is swapped, and\n"
+                "the view is never detached. A restart keeps guest\n"
+                "because settings.guest is persisted, and leaving\n"
+                "guest restores the personal feed and account.",
+                620,
+                350,
+                w=460,
+                h=160,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "e"),
         ],
     ),
 ]

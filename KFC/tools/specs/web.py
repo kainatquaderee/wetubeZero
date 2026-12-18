@@ -1378,7 +1378,7 @@ PAGES["web_PageEngine"] += [
     page(
         "WebEngine.reload() / recoverContentProcess() — native blank-page recovery",
         meta="web/WebEngine.kt — session reload survives a dead bridge and a dead content process",
-        h=1120,
+        h=1220,
         nodes=[
             node("s", "start", "reload()   // user Refresh", 40, 40, w=320),
             node(
@@ -1410,31 +1410,70 @@ PAGES["web_PageEngine"] += [
                 "p3",
                 "proc",
                 "Bridge.runtime?.let { session.open(it) }\n"
-                "loadUri(target or HOME_URL)",
+                "target = target.takeIf {\n"
+                "  it.isNotBlank() && it != \"about:blank\"\n"
+                "} ?: HOME_URL\n"
+                "session.loadUri(accountUrl(target))",
                 480,
                 470,
-                w=420,
-                h=90,
+                w=440,
+                h=110,
             ),
-            node("d2", "dec", "target blank / about:blank ?", 55, 630, w=380, h=120),
-            node("p4", "proc", "session.loadUri(HOME_URL)", 500, 635, w=320, h=66),
-            node("e1", "end", "Fresh document", 40, 860, w=260),
-            node("p5", "proc", "session.reload()", 860, 635, w=240, h=66),
+            node(
+                "d2",
+                "dec",
+                "target blank / about:blank ?",
+                55,
+                650,
+                w=380,
+                h=120,
+            ),
+            node(
+                "p4",
+                "proc",
+                "session.loadUri(accountUrl(HOME_URL))",
+                500,
+                660,
+                w=380,
+                h=70,
+            ),
+            node(
+                "d4",
+                "dec",
+                "wanted = accountUrl(target)\n"
+                "wanted != target ?",
+                55,
+                850,
+                w=420,
+                h=130,
+            ),
+            node(
+                "p5",
+                "proc",
+                "session.loadUri(wanted)\n"
+                "// the chosen account restored",
+                500,
+                860,
+                w=360,
+                h=80,
+            ),
+            node("p6", "proc", "session.reload()", 900, 860, w=240, h=66),
+            node("e1", "end", "Fresh document", 55, 1060, w=260),
             node(
                 "s2",
                 "start",
                 "PageContent.onCrash / onKill",
-                900,
+                1020,
                 40,
                 w=380,
             ),
             node(
-                "p6",
+                "p7",
                 "proc",
                 "main.post { recoverContentProcess() }\n"
                 "contentLost = true\n"
                 "if (hostStopped) wait for onHostStarted",
-                900,
+                1020,
                 150,
                 w=420,
                 h=120,
@@ -1443,24 +1482,24 @@ PAGES["web_PageEngine"] += [
                 "d3",
                 "dec",
                 "autoRecoveries < 2 &&\nnow - recoverAt >= 8 s ?",
-                930,
+                1050,
                 330,
                 w=380,
                 h=130,
             ),
             node(
-                "p7",
+                "p8",
                 "proc",
                 "recoverAt = now; autoRecoveries++\n"
                 "contentLost = false; reloadNative()\n"
                 "// onReady() resets the crash streak",
-                900,
+                1020,
                 530,
                 w=420,
                 h=110,
             ),
-            node("e2", "end", "wait for manual Refresh", 900, 710, w=320),
-            node("e3", "end", "one native reload", 480, 760, w=280),
+            node("e2", "end", "wait for manual Refresh", 1020, 710, w=320),
+            node("e3", "end", "one native reload", 950, 500, w=280),
             node(
                 "n1",
                 "note",
@@ -1468,11 +1507,14 @@ PAGES["web_PageEngine"] += [
                 "exactly what is gone on a blank page or dead\n"
                 "content process. GeckoView reloads the session\n"
                 "itself; the fresh document re-pushes mode,\n"
-                "fullscreen and settings in onReady().",
-                40,
-                960,
+                "fullscreen and settings in onReady().\n\n"
+                "A reload of a YouTube address first checks the\n"
+                "chosen account: when the live URL has lost\n"
+                "authuser, loadUri(wanted) replaces reload().",
+                1020,
+                880,
                 w=460,
-                h=140,
+                h=180,
             ),
         ],
         edges=[
@@ -1483,16 +1525,248 @@ PAGES["web_PageEngine"] += [
             edge("p3", "e3"),
             edge("d1", "d2", "YES"),
             edge("d2", "p4", "YES"),
-            edge("d2", "p5", "NO"),
+            edge("d2", "d4", "NO"),
+            edge("d4", "p5", "YES"),
+            edge("d4", "p6", "NO"),
             edge("p4", "e1"),
             edge("p5", "e1"),
-            edge("s2", "p6"),
-            edge("p6", "d3"),
-            edge("d3", "p7", "YES"),
-            edge("p7", "e3"),
+            edge("p6", "e1"),
+            edge("s2", "p7"),
+            edge("p7", "d3"),
+            edge("d3", "p8", "YES"),
+            edge("p8", "e3"),
             edge("d3", "e2", "NO"),
         ],
     ),
+    page(
+        "WebEngine.accountUrl() / noteAuthUser() — following Google's chooser",
+        meta="web/WebEngine.kt — remembers the authuser index and restores it on host loads",
+        h=1450,
+        nodes=[
+            node("s", "start", "accountUrl(url)", 40, 40, w=260),
+            node(
+                "p1",
+                "proc",
+                "index = if (_guest.value) 0\n"
+                "        else settings.current.authUser\n"
+                "return withAuthUser(url, index)",
+                40,
+                150,
+                w=420,
+                h=100,
+            ),
+            node(
+                "e1",
+                "end",
+                "YouTube URL carries authuser when index > 0;\n"
+                "account 0 strips it; Google pages untouched",
+                40,
+                300,
+                w=480,
+                h=70,
+            ),
+            node("s2", "start", "noteAuthUser(url)   // onPageStart / onLocationChange", 40, 440, w=520),
+            node("d2", "dec", "url blank ?", 55, 560, w=240, h=110),
+            node("e2", "end", "return", 420, 580, w=140),
+            node(
+                "p2",
+                "proc",
+                'host = URL(url).host?.lowercase()\n'
+                '  ?.removePrefix("www.")',
+                40,
+                720,
+                w=400,
+                h=70,
+            ),
+            node("d3", "dec", 'host == "accounts.google.com" ?', 55, 830, w=380, h=120),
+            node("p3", "proc", "sawGoogleHost = true\nreturn", 520, 850, w=260, h=70),
+            node(
+                "d4",
+                "dec",
+                "host == youtube.com or\nm.youtube.com ?",
+                55,
+                1010,
+                w=360,
+                h=130,
+            ),
+            node(
+                "p4",
+                "proc",
+                'if (host == "accounts.youtube.com")\n'
+                "  keep sawGoogleHost   // SetSID hop\n"
+                "else sawGoogleHost = false\n"
+                "return",
+                520,
+                1030,
+                w=400,
+                h=110,
+            ),
+            node("d5", "dec", "_guest.value ?", 55, 1200, w=260, h=110),
+            node("p5", "proc", "sawGoogleHost = false\nreturn", 520, 1210, w=260, h=70),
+            node("d6", "dec", "authUserOf(url) != null ?", 55, 1370, w=340, h=120),
+            node(
+                "p6",
+                "proc",
+                "if picked != settings.current.authUser:\n"
+                "  settings.update { copy(authUser = picked) }",
+                520,
+                1370,
+                w=420,
+                h=90,
+            ),
+            node(
+                "p7",
+                "proc",
+                "if sawGoogleHost && authUser != 0:\n"
+                "  settings.update { copy(authUser = 0) }\n"
+                "sawGoogleHost = false",
+                1020,
+                1370,
+                w=420,
+                h=100,
+            ),
+            node(
+                "n1",
+                "note",
+                "Google returns row 1+ with authuser=N and row 0\n"
+                "without it (after accounts.youtube.com SetSID).\n"
+                "Only the YouTube page right after a Google page\n"
+                "is read that way; an ordinary in-page URL change\n"
+                "without the parameter must not reset the index.",
+                1020,
+                560,
+                w=440,
+                h=180,
+            ),
+            node(
+                "n2",
+                "note",
+                "The index is pushed to page.js inside settingsJson()\n"
+                "as authUser (0 while guest), so withAccount() can\n"
+                "restore it even after YouTube's router strips it\n"
+                "from the address.",
+                1020,
+                780,
+                w=440,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "e1"),
+            edge("s2", "d2"),
+            edge("d2", "e2", "YES"),
+            edge("d2", "p2", "NO"),
+            edge("p2", "d3"),
+            edge("d3", "p3", "YES"),
+            edge("d3", "d4", "NO"),
+            edge("d4", "p4", "NO"),
+            edge("d4", "d5", "YES"),
+            edge("d5", "p5", "YES"),
+            edge("d5", "d6", "NO"),
+            edge("d6", "p6", "YES"),
+            edge("d6", "p7", "NO"),
+        ],
+    ),
+    page(
+        "Account-aware host loads and load-request pinning",
+        meta="web/WebEngine.kt — host loads and page-started full navigations keep the chosen account",
+        h=1280,
+        nodes=[
+            node("s", "start", "WebEngine.load(url) / goHome() / reloadNative()", 40, 40, w=480),
+            node(
+                "p1",
+                "proc",
+                "session.loadUri(accountUrl(url))\n"
+                "// goHome: setMode(BROWSE); loadUri(accountUrl(HOME_URL))\n"
+                "// reloadNative: accountUrl(target or HOME_URL)\n"
+                "// setGuest(true): load HOME without authuser",
+                40,
+                160,
+                w=520,
+                h=120,
+            ),
+            node("e1", "end", "Host load lands on the chosen account", 40, 330, w=380),
+            node("s2", "start", "PageNavigation.onLoadRequest(session, request)", 40, 460, w=520),
+            node("p2", "proc", "url = request.uri", 40, 590, w=260, h=60),
+            node("d1", "dec", "isExternalUrl(url) ?", 55, 700, w=300, h=110),
+            node(
+                "p3",
+                "proc",
+                "openExternally(url)\nreturn DENY",
+                480,
+                710,
+                w=280,
+                h=80,
+            ),
+            node("e2", "end", "load stays with the system browser", 850, 720, w=360),
+            node(
+                "d2",
+                "dec",
+                "!sawGoogleHost ?",
+                55,
+                860,
+                w=280,
+                h=110,
+            ),
+            node(
+                "d3",
+                "dec",
+                "wanted = accountUrl(url)\nwanted != url ?",
+                480,
+                850,
+                w=380,
+                h=130,
+            ),
+            node(
+                "p4",
+                "proc",
+                "main.post { session.loadUri(wanted) }\nreturn DENY  // re-issued with account",
+                480,
+                1030,
+                w=440,
+                h=80,
+            ),
+            node("p5", "end", "ALLOW — already on chosen account", 950, 860, w=360),
+            node(
+                "p6",
+                "end",
+                "ALLOW — Google's chooser return untouched",
+                950,
+                1000,
+                w=380,
+            ),
+            node("e4", "end", "load re-issued with the account", 480, 1150, w=440),
+            node(
+                "n1",
+                "note",
+                "Google's own return must not be rewritten:\n"
+                "noteAuthUser reads its authuser (or its absence\n"
+                "for row 0) to learn the pick. YouTube full\n"
+                "navigations do get pinned here, which backs up\n"
+                "page.js withAccount() and the History patch.",
+                620,
+                40,
+                w=440,
+                h=160,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "e1"),
+            edge("s2", "p2"),
+            edge("p2", "d1"),
+            edge("d1", "p3", "YES"),
+            edge("d1", "d2", "NO"),
+            edge("d2", "p6", "NO"),
+            edge("d2", "d3", "YES"),
+            edge("d3", "p4", "YES"),
+            edge("d3", "p5", "NO"),
+            edge("p3", "e2"),
+            edge("p4", "e4"),
+        ],
+    ),
+
 ]
 # ----------------------------------------------------------------- bridge
 
@@ -3079,7 +3353,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "          the control's centre, for a real touch\n"
                 "open      openVideo(String(arg || ''))    -> 'spa' | 'load' | 'none'\n"
                 "comments  comments(String(arg || 'open'))\n"
-                "navigate  location.href = String(arg);  back / forward / reload\n"
+                "navigate  location.href = withAccount(String(arg));  back / forward / reload\n"
                 "default   -> null",
                 40,
                 470,
@@ -4074,7 +4348,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             node(
                 "p1",
                 "proc",
-                "location.href = '/watch?v=' + encodeURIComponent(id)\n"
+                "location.href = withAccount('/watch?v=' + encodeURIComponent(id))\n"
                 "return 'load'",
                 500,
                 330,
@@ -4098,7 +4372,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             node(
                 "p4",
                 "proc",
-                "location.href = '/watch?v=' + encodeURIComponent(id)\n"
+                "location.href = withAccount('/watch?v=' + encodeURIComponent(id))\n"
                 "return 'load'",
                 500,
                 740,
@@ -4288,6 +4562,153 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             edge("d3", "d4", "YES"),
             edge("d4", "e4", "NO — it is in view"),
             edge("d4", "e5", "YES — parked off the window"),
+        ],
+    ),
+    page(
+        "withAccount(href) + History patch — page-started navigation keeps the account",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — authuser survives router rewrites and full navigations",
+        h=1320,
+        nodes=[
+            node("s", "start", "withAccount(href)", 40, 40, w=280),
+            node(
+                "p1",
+                "proc",
+                "target = new URL(href, location.href)\n"
+                "// any throw -> return href unchanged",
+                40,
+                160,
+                w=440,
+                h=80,
+            ),
+            node(
+                "d1",
+                "dec",
+                r"target.hostname matches" "\n" r"(^|\.)youtube\.com$ ?",
+                55,
+                300,
+                w=360,
+                h=120,
+            ),
+            node("e0", "end", "return href unchanged", 520, 320, w=320),
+            node(
+                "p2",
+                "proc",
+                r"here = /[?&]authuser=(\d+)/ on location.search" "\n"
+                "settings = readSettings()\n"
+                "n = here ? Number(here[1])\n"
+                "  : (settings && Number(settings.authUser)) || 0",
+                40,
+                480,
+                w=460,
+                h=120,
+            ),
+            node(
+                "p3",
+                "proc",
+                "target.searchParams.delete('authuser')\n"
+                "if (n > 0) target.searchParams.set('authuser', String(n))",
+                40,
+                660,
+                w=480,
+                h=80,
+            ),
+            node(
+                "p4",
+                "proc",
+                "return target.pathname + target.search + target.hash",
+                40,
+                800,
+                w=480,
+                h=70,
+            ),
+            node("e1", "end", "Relative YouTube URL with account preserved", 40, 930, w=480),
+            node(
+                "s2",
+                "start",
+                "History.prototype.pushState / replaceState patch (IS_YT)",
+                700,
+                40,
+                w=520,
+            ),
+            node(
+                "d3",
+                "dec",
+                "url argument is a string ?",
+                720,
+                220,
+                w=320,
+                h=120,
+            ),
+            node(
+                "p5",
+                "proc",
+                "next = withAccount(url)",
+                720,
+                400,
+                w=300,
+                h=60,
+            ),
+            node(
+                "p6",
+                "proc",
+                "original.call(this, data, title, next)",
+                720,
+                510,
+                w=360,
+                h=70,
+            ),
+            node(
+                "p7",
+                "proc",
+                "original.call(this, data, title)",
+                1120,
+                400,
+                w=340,
+                h=70,
+            ),
+            node("e2", "end", "History entry keeps authuser=N", 720, 640, w=360),
+            node(
+                "n1",
+                "note",
+                "YouTube's router rewrites the address without authuser as\n"
+                "soon as a page boots. That is harmless while the document\n"
+                "stays alive, but a full-page history back out of a\n"
+                "deep-linked video would reload the stripped address and\n"
+                "quietly land on account 0. Patching the two History\n"
+                "methods YouTube uses makes the saved entry keep it.",
+                700,
+                780,
+                w=500,
+                h=180,
+            ),
+            node(
+                "n2",
+                "note",
+                "withAccount() is used by openVideo()'s full-load fallback and\n"
+                "cmd('navigate'). The host's onLoadRequest also re-issues a\n"
+                "mismatched YouTube navigation with accountUrl() as a second\n"
+                "guard, while Google's own pages and lookalike hosts are\n"
+                "never rewritten.",
+                700,
+                990,
+                w=500,
+                h=160,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "e0", "NO"),
+            edge("d1", "p2", "YES"),
+            edge("p2", "p3"),
+            edge("p3", "p4"),
+            edge("p4", "e1"),
+            edge("s2", "d3"),
+            edge("d3", "p5", "YES"),
+            edge("p5", "p6"),
+            edge("p6", "e2"),
+            edge("d3", "p7", "NO"),
+            edge("p7", "e2"),
         ],
     ),
 ]

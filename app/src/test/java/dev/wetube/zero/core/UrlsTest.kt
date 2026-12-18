@@ -111,4 +111,60 @@ class UrlsTest {
         assertTrue(isExternalUrl("intent://foo"))
         assertTrue(isExternalUrl("market://details?id=x"))
     }
+
+    @Test
+    fun `puts the chosen account on youtube urls only`() {
+        assertEquals(
+            "https://m.youtube.com/?pli=1&authuser=1",
+            withAuthUser("https://m.youtube.com/?pli=1", 1),
+        )
+        assertEquals(
+            "https://m.youtube.com/feed/you?authuser=2",
+            withAuthUser(YOU_URL, 2),
+        )
+        assertEquals(
+            "https://m.youtube.com/watch?v=dQw4w9WgXcQ&authuser=1",
+            withAuthUser(watchUrl("dQw4w9WgXcQ"), 1),
+        )
+        assertEquals(
+            "https://m.youtube.com/?authuser=2",
+            withAuthUser("https://m.youtube.com/?authuser=1", 2),
+        )
+        assertEquals(
+            "https://www.youtube.com/feed/you?authuser=1",
+            withAuthUser("https://www.youtube.com/feed/you", 1),
+        )
+        assertEquals(
+            "https://m.youtube.com/results?search_query=pup&authuser=1#x",
+            withAuthUser("https://m.youtube.com/results?search_query=pup#x", 1),
+        )
+        // Account 0 has no parameter of its own, and an existing one is dropped.
+        assertEquals(HOME_URL, withAuthUser("https://m.youtube.com/?authuser=1", 0))
+        assertEquals(
+            "https://m.youtube.com/?pli=1",
+            withAuthUser("https://m.youtube.com/?pli=1&authuser=1", 0),
+        )
+        // Google's pages, including the SetSID hop, and lookalikes are untouched.
+        assertEquals(ACCOUNT_CHOOSER_URL, withAuthUser(ACCOUNT_CHOOSER_URL, 1))
+        val setSid = "https://accounts.youtube.com/accounts/SetSID?ssdc=1&sidt=x"
+        assertEquals(setSid, withAuthUser(setSid, 1))
+        assertEquals(
+            "https://youtube.com.example/feed/you",
+            withAuthUser("https://youtube.com.example/feed/you", 1),
+        )
+        assertEquals("https://example.com/?authuser=1", withAuthUser("https://example.com/?authuser=1", 2))
+    }
+
+    @Test
+    fun `reads the account index off a youtube url`() {
+        assertEquals(1, authUserOf("https://m.youtube.com/?pli=1&authuser=1"))
+        assertEquals(0, authUserOf("https://m.youtube.com/?authuser=0"))
+        assertEquals(2, authUserOf("https://www.youtube.com/feed/you?authuser=2&x=y"))
+        assertNull(authUserOf("https://m.youtube.com/"))
+        assertNull(authUserOf("https://m.youtube.com/?authuser="))
+        assertNull(authUserOf("https://m.youtube.com/?authuser=-1"))
+        assertNull(authUserOf("https://accounts.google.com/ServiceLogin?authuser=1"))
+        assertNull(authUserOf("https://youtube.com.example/?authuser=1"))
+        assertNull(authUserOf(null))
+    }
 }
