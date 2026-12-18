@@ -9,6 +9,7 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
+import android.view.View
 import android.view.ViewGroup
 import dev.wetube.zero.core.HOME_URL
 import dev.wetube.zero.core.authUserOf
@@ -463,6 +464,11 @@ class WebEngine(
             // The only screen the user watches video on, and the one place the
             // app must not dim the picture.
             keepScreenOn = true
+            // Without an explicit YES the framework leaves this view (and its
+            // virtual web nodes) out of the AssistStructure, so autofill
+            // services receive an empty tree even though GeckoView reports the
+            // focused field.
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_YES
             setSession(this@WebEngine.session)
         }
     }

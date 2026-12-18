@@ -54,11 +54,11 @@ PAGES["web_PageEngine"] = [
             node(
                 "p4",
                 "proc",
-                "view = GeckoView(context)\nview.setSession(session)\n// MATCH_PARENT · keepScreenOn",
+                "view = GeckoView(context)\nview.setSession(session)\n// MATCH_PARENT · keepScreenOn\n// importantForAutofill = YES\n// (exposes virtual web fields)",
                 40,
                 700,
                 w=380,
-                h=100,
+                h=130,
             ),
             node(
                 "p5",
