@@ -184,6 +184,23 @@ Display modes are CSS classes the host sets on `<html>`: `.wz-browse`, `.wz-watc
 `.wz-mini`, `.wz-audio`, `.wz-shorts`, plus `html.wz-native` to hide YouTube's own
 transport when ours is on screen.
 
+### Password managers and autofill
+
+Page fields are first-class Android autofill targets. GeckoView exposes YouTube's and
+Google's email and password inputs as virtual nodes, and the Activity shares the engine's
+process-wide `AutofillManager`, so a password manager's suggestion can unlock its vault
+and fill the page's own sign-in form directly — including on Google's account screen.
+
+Two details make it work:
+
+- `WebEngine.createView()` marks the GeckoView `IMPORTANT_FOR_AUTOFILL_YES`, so Android
+  offers autofill on page fields.
+- `MainActivity.getSystemService("autofill")` returns `Zero.app`'s manager, so the
+  Activity and the engine share one autofill session from suggestion to fill.
+
+Guest mode is unaffected: this fills the page's own sign-in form and never touches a
+cookie.
+
 ### Blank-page recovery
 
 A blank page or dead page bridge is recovered from the shell, not the page:
@@ -317,6 +334,7 @@ second tap cannot be read as "pause the Short I just started".
 | Shorts | A first-class screen: vertical player, action rail, comments, untouched |
 | Channel pages | YouTube's page under our own header bar, subscribe pill and bottom tabs |
 | Subscribe / like / share from our UI | YouTube's own control, reached by a real touch (see the borrow) |
+| Password managers | Android autofill sees GeckoView's page fields; one shared `AutofillManager` lets a locked vault unlock and fill the sign-in form |
 | Channel page avatar/name | Parsed from the page header, with `ytInitialData` as the fallback |
 | Comments | YouTube's own sheet, opened from our (context-aware) comment button |
 | Details | Description and metadata with the page's chrome removed |
