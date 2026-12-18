@@ -25,8 +25,8 @@ android {
         applicationId = "dev.wetube.zero"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
-        versionName = "0.2.3"
+        versionCode = 8
+        versionName = "0.2.4"
 
         // GeckoView carries native libraries for four ABIs. This app ships one
         // universal APK with no split, so without this the package would keep the
