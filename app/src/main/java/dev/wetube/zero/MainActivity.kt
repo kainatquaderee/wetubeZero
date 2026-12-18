@@ -38,6 +38,20 @@ class MainActivity : ComponentActivity() {
     private val askNotifications =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
 
+    /**
+     * Share the process-wide [android.view.autofill.AutofillManager] with
+     * GeckoView, which is built from the Application context and keeps it
+     * forever. An Activity-owned manager has its own session table, so an
+     * autofill provider's authentication result (delivered through the
+     * Activity) would hit "sessionId not active" and never fill the page.
+     */
+    override fun getSystemService(name: String): Any? =
+        if (name == "autofill") {
+            Zero.app.getSystemService(name)
+        } else {
+            super.getSystemService(name)
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()

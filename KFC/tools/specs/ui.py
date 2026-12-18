@@ -62,6 +62,20 @@ PAGES["ui_App"] = [
                 w=340,
                 h=120,
             ),
+            node(
+                "n2",
+                "note",
+                "getSystemService(\"autofill\") redirects to\n"
+                "Zero.app: GeckoView is built on the\n"
+                "Application context, so its AutofillManager\n"
+                "owns the session. The Activity must share\n"
+                "that manager for a provider's authentication\n"
+                "result to reach the fill.",
+                560,
+                340,
+                w=340,
+                h=140,
+            ),
         ],
         edges=[
             edge("s", "p1"),
