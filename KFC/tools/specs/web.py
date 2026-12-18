@@ -2936,7 +2936,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
     ),
     page(
         "adAutoSkip() — the 250 ms ad loop",
-        meta="app/src/main/assets/web_extensions/wetubezero/page.js — click the skip button, or end a short ad outright",
+        meta="app/src/main/assets/web_extensions/wetubezero/page.js — press the skip button, never seek the ad clip",
         h=1100,
         nodes=[
             node("s", "start", "adAutoSkip()   // every 250 ms", 40, 40, w=340),
@@ -2967,26 +2967,19 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 h=170,
             ),
             node("p2", "proc", "btn.click()   // the polite way", 520, 650, w=340, h=60),
-            node(
-                "p3",
-                "proc",
-                "v = video()\n"
-                "if (isFinite(v.duration) && 0 < v.duration < 90)\n"
-                "  v.currentTime = v.duration   // an unskippable stub: fast-forward it",
-                40,
-                870,
-                w=540,
-                h=110,
-            ),
+            node("e2", "end", "no skip button — the ad plays out", 520, 870, w=360),
             node(
                 "n1",
                 "note",
-                "Only an ad shorter than 90 s is fast-forwarded; a real ad break is\n"
-                "left to click through, so YouTube's own accounting keeps working.",
+                "The clip is never seeked to its end any more. On the mobile\n"
+                "player that left the ad module wedged: the clip stopped on its\n"
+                "last frame, 'ad-showing' stayed on the player, and the real\n"
+                "video never started. The host also presses the same button\n"
+                "with a real touch, because a script click is not a gesture.",
                 900,
                 340,
-                w=440,
-                h=110,
+                w=460,
+                h=170,
             ),
         ],
         edges=[
@@ -2997,7 +2990,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             edge("d2", "e1", "NO"),
             edge("d2", "d3", "YES"),
             edge("d3", "p2", "YES"),
-            edge("d3", "p3", "NO"),
+            edge("d3", "e2", "NO"),
         ],
     ),
     page(
@@ -4088,7 +4081,8 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "like/dislike/share/more   actionButtons()\n"
                 "shorts-channel   reel channel bar's <a>\n"
                 "shorts-subscribe reel subscribe / subscribeButton\n"
-                "shorts-comments  reel action bar's Comments button",
+                "shorts-comments  reel action bar's Comments button\n"
+                "ad-skip          adSkipButton()   // pressed by the host",
                 640,
                 570,
                 w=470,

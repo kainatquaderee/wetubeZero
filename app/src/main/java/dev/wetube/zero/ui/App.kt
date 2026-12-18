@@ -118,7 +118,9 @@ import dev.wetube.zero.web.PageEvent
 import dev.wetube.zero.web.PageMode
 import dev.wetube.zero.web.PlayerState
 import dev.wetube.zero.web.WebEngine
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.isActive
 
 /** The five things the bottom bar can show. Everything else is an overlay. */
 enum class ZeroTab(val label: String, val icon: ImageVector, val url: String) {
@@ -500,6 +502,18 @@ fun ZeroRoot(
     // which: inline it is a 16:9 strip, fullscreen the whole window. `wz-full`
     // is how the page hears about it.
     LaunchedEffect(immersive) { engine.setFullscreen(immersive) }
+
+    // An advert's skip button ignores a script click, so while an advert is up
+    // the host presses it with a real touch. The page answers with a rectangle
+    // only when a skip button is actually on screen, and the answer is empty
+    // otherwise, so nothing is pressed before the button appears.
+    LaunchedEffect(player.adPlaying, app.adAutoSkip) {
+        if (!player.adPlaying || !app.adAutoSkip) return@LaunchedEffect
+        while (isActive) {
+            engine.tap("ad-skip")
+            delay(700)
+        }
+    }
 
     // The bars follow the picture, which includes a phone simply turned on its
     // side. Keyed separately from the orientation request: a rotation must not

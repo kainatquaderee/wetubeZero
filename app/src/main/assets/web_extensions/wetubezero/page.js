@@ -481,6 +481,7 @@
     dislike: function () { return actionButtons().dislike; },
     share: function () { return actionButtons().share; },
     more: function () { return actionButtons().more; },
+    'ad-skip': function () { return adSkipButton(); },
     'shorts-channel': function () {
       return document.querySelector('yt-reel-channel-bar-view-model a') ||
         document.querySelector('yt-reel-channel-bar-view-model');
@@ -1155,19 +1156,51 @@
 
   // --------------------------------------------------------------- ad skip
 
+  function isAdElement(p) {
+    if (!p) return false;
+    if (p.classList.contains('ad-showing') ||
+      p.classList.contains('ad-interrupting')) return true;
+    var o = p.querySelector('.ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, ' +
+      '.ytp-ad-text-overlay');
+    if (o && o.offsetHeight > 0) return true;
+    return !!skipButton();
+  }
+
+  /*
+   * Only the skip button is pressed. Seeking the ad clip to its end used to be
+   * the fallback, but on the mobile player that leaves the ad module wedged:
+   * the clip stops at its last frame with `ad-showing` still on the player, the
+   * real video never starts, and the ad overlay never clears.
+   */
+  /** The visible "Skip ad" control, whatever class name this build gave it. */
+  function adSkipButton() {
+    var p = player();
+    return (p && p.querySelector(
+      '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button, ' +
+      '.ytp-ad-skip-button-container button, button[class*="skip-ad"]'
+    )) || skipButton();
+  }
+
   function adAutoSkip() {
     if (!state.adSkip) return;
     var p = player();
-    var isAd = p && (p.classList.contains('ad-showing') || p.classList.contains('ad-interrupting'));
-    if (!isAd) return;
-    var btn = document.querySelector(
-      '.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button'
-    );
-    if (btn) { try { btn.click(); } catch (_) {} return; }
-    var v = video();
-    if (v && isFinite(v.duration) && v.duration > 0 && v.duration < 90) {
-      try { v.currentTime = v.duration; } catch (_) {}
+    if (!p || !isAdElement(p)) return;
+    var btn = adSkipButton();
+    if (btn) { try { btn.click(); } catch (_) {} }
+  }
+
+  /** Any visible button whose label says "skip", whatever YouTube named it. */
+  function skipButton() {
+    var btns = document.querySelectorAll('button, [role="button"]');
+    for (var i = 0; i < btns.length; i++) {
+      var b = btns[i];
+      if (b.offsetParent === null) continue;
+      var text = String(b.textContent || '').trim();
+      var label = String(b.getAttribute('aria-label') || '');
+      var cls = String(b.className || '');
+      if (/\bskip\b/i.test(text) || /\bskip\b/i.test(label) || /skip-ad/i.test(cls)) return b;
     }
+    return null;
   }
 
   // ---------------------------------------------------- Return YouTube Dislike

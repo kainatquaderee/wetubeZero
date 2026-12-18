@@ -688,11 +688,13 @@ PAGES["ui_App"] += [
                 "LaunchedEffect(immersive)\n"
                 "engine.setFullscreen(immersive)\n"
                 "// the page opens #movie_player to 100vw x 100vh (wz-full);\n"
-                "// only the fit inside is ours, the box is never sized by us",
+                "// only the fit inside is ours, the box is never sized by us\n"
+                "LaunchedEffect(player.adPlaying, app.adAutoSkip)\n"
+                "engine.tap(\"ad-skip\") every 700 ms while an ad is up",
                 40,
                 460,
                 w=560,
-                h=110,
+                h=150,
             ),
             node(
                 "d1",
