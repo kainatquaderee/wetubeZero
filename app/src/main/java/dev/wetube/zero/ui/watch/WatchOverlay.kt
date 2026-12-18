@@ -122,6 +122,7 @@ fun WatchOverlay(
     onShare: () -> Unit,
     onRotate: () -> Unit,
     rotatePortrait: Boolean,
+    onReload: () -> Unit,
 ) {
     var chrome by remember { mutableStateOf(true) }
     var scrub by remember { mutableStateOf<Float?>(null) }
@@ -252,6 +253,7 @@ fun WatchOverlay(
                 onCaptions = onCaptions,
                 onDownload = onDownload,
                 onAudioOnly = { sheet = false; onAudioOnly() },
+                onReload = { sheet = false; onReload() },
                 onDismiss = { sheet = false },
             )
         }

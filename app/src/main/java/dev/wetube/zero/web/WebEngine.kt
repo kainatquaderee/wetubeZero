@@ -10,6 +10,7 @@ import android.util.Log
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.ViewGroup
+import dev.wetube.zero.core.HOME_URL
 import dev.wetube.zero.core.isExternalUrl
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.ContentBlocking
@@ -310,6 +311,10 @@ class WebEngine(
     private var backAvailable = false
 
     private var ready = false
+    /** Content process death waiting for the next foreground or manual reload. */
+    private var contentLost = false
+    private var recoverAt = 0L
+    private var autoRecoveries = 0
     private var lastVideoId = ""
     /** The last page kind the document reported, so only a change is an event. */
     private var lastKind = ""
@@ -493,7 +498,58 @@ class WebEngine(
         cmdText("open", id)
     }
 
-    fun reload() = cmd("reload")
+    /**
+     * Reloads the current document from the engine itself.
+     *
+     * The page bridge cannot be trusted here: a blank page or a dead content
+     * process is exactly when the user reaches for reload, and the script that
+     * would have answered `cmd("reload")` lives in the document that is gone.
+     * GeckoView can reload the session without it, and replaces a killed content
+     * process on the next load. A session that never got an address goes home.
+     */
+    fun reload() {
+        main.post {
+            contentLost = false
+            recoverAt = 0L
+            autoRecoveries = 0
+            reloadNative()
+        }
+    }
+
+    /** The native reload path: the session itself, not the page script. */
+    private fun reloadNative() {
+        // Every queued command belongs to the document being replaced, so hold
+        // them until the new one reports ready (as onPageStart does).
+        ready = false
+        val target = _url.value
+        if (!session.isOpen) {
+            Bridge.runtime?.let { session.open(it) }
+            session.loadUri(target.takeIf { it.isNotBlank() && it != "about:blank" } ?: HOME_URL)
+            return
+        }
+        if (target.isBlank() || target == "about:blank") {
+            session.loadUri(HOME_URL)
+        } else {
+            session.reload()
+        }
+    }
+
+    /**
+     * One automatic recovery after the content process dies, rate-limited so a
+     * crash loop cannot become a reload loop. A kill while backgrounded waits
+     * for [onHostStarted], so memory reclaim is not immediately undone.
+     */
+    private fun recoverContentProcess() {
+        contentLost = true
+        if (hostStopped) return
+        if (autoRecoveries >= MAX_AUTO_RECOVER) return
+        val now = SystemClock.elapsedRealtime()
+        if (now - recoverAt < RECOVER_COOLDOWN_MS) return
+        recoverAt = now
+        autoRecoveries++
+        contentLost = false
+        reloadNative()
+    }
 
     fun goBack(): Boolean {
         cmd("back")
@@ -510,7 +566,7 @@ class WebEngine(
 
     fun goHome() {
         setMode(PageMode.BROWSE)
-        main.post { session.loadUri(dev.wetube.zero.core.HOME_URL) }
+        main.post { session.loadUri(HOME_URL) }
     }
 
     /**
@@ -571,6 +627,7 @@ class WebEngine(
 
     fun onHostStarted() {
         hostStopped = false
+        if (contentLost) recoverContentProcess()
         // The session was never deactivated unless playback was deliberately
         // stopped, but focus is what makes the page accept input again.
         session.setActive(true)
@@ -978,6 +1035,9 @@ class WebEngine(
 
     private fun onReady() {
         ready = true
+        // A document that lived long enough to report ready ends the crash
+        // streak; the next crash gets its own automatic recovery.
+        autoRecoveries = 0
         // A fresh document has had no stall dealt with yet.
         stallShortId = ""
         stallTappedAt = 0L
@@ -1507,10 +1567,12 @@ class WebEngine(
     private inner class PageContent : GeckoSession.ContentDelegate {
         override fun onCrash(session: GeckoSession) {
             Log.e(TAG, "content process crashed")
+            main.post { recoverContentProcess() }
         }
 
         override fun onKill(session: GeckoSession) {
             Log.e(TAG, "content process was killed")
+            main.post { recoverContentProcess() }
         }
     }
 
@@ -1644,6 +1706,12 @@ class WebEngine(
          * fallback runs, so a lost reply costs a fallback, never a hang.
          */
         private const val REPLY_TIMEOUT_MS = 2_000L
+
+        /** Between automatic content-process recoveries; manual reload ignores it. */
+        private const val RECOVER_COOLDOWN_MS = 8_000L
+
+        /** Consecutive automatic recoveries before a crash loop waits for the user. */
+        private const val MAX_AUTO_RECOVER = 2
 
         /**
          * How long the page gets to finish with the touch that granted the

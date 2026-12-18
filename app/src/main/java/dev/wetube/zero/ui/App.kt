@@ -49,6 +49,7 @@ import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
@@ -687,6 +688,7 @@ fun ZeroRoot(
                 tab = tab,
                 onTab = openTab,
                 onBack = leaveChannel,
+                onReload = { engine.reload() },
                 onSubscribe = { engine.tap("subscribe") },
             )
 
@@ -773,6 +775,7 @@ fun ZeroRoot(
                         // what the user actually wants.
                         if (player.videoId.isNotEmpty()) shareVideo(context, player)
                     },
+                    onReload = { engine.reload() },
                 )
             }
 
@@ -822,6 +825,7 @@ fun ZeroRoot(
                     onSearch = { query -> engine.load(searchUrl(query)) },
                     onBack = { engine.goBack() },
                     onClearSearch = { openTab(tab) },
+                    onReload = { engine.reload() },
                     onOpen = { which ->
                         overlay = which
                         engine.setMode(PageMode.BROWSE)
@@ -1025,11 +1029,12 @@ private fun ChannelChrome(
     tab: ZeroTab,
     onTab: (ZeroTab) -> Unit,
     onBack: () -> Unit,
+    onReload: () -> Unit,
     onSubscribe: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize()) {
         Row(
-            modifier = Modifier.fillMaxWidth().height(ChannelBars.Top).padding(start = 4.dp, end = 12.dp),
+            modifier = Modifier.fillMaxWidth().height(ChannelBars.Top).padding(start = 4.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             IconButton(onClick = onBack) {
@@ -1045,7 +1050,15 @@ private fun ChannelChrome(
                 color = ZeroPalette.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onReload) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = "Refresh",
+                    tint = ZeroPalette.Text,
+                )
+            }
         }
 
         Row(
@@ -1489,6 +1502,7 @@ private fun BrowseChrome(
     onSearch: (String) -> Unit,
     onBack: () -> Unit,
     onClearSearch: () -> Unit,
+    onReload: () -> Unit,
     onOpen: (Overlay) -> Unit,
 ) {
     // Which search the page under this bar is answering, if any. That is the
@@ -1603,7 +1617,7 @@ private fun BrowseChrome(
                         tint = ZeroPalette.Text,
                     )
                 }
-                ChromeMenu(onOpen)
+                ChromeMenu(onOpen, onReload)
             } else {
                 Text(
                     text = tab.label,
@@ -1615,10 +1629,13 @@ private fun BrowseChrome(
                     Pill(text = "$blocked blocked", tint = ZeroPalette.Good)
                     Spacer(Modifier.width(6.dp))
                 }
+                IconButton(onClick = onReload) {
+                    Icon(Icons.Filled.Refresh, contentDescription = "Refresh", tint = ZeroPalette.Text)
+                }
                 IconButton(onClick = { searching = true }) {
                     Icon(Icons.Filled.Search, contentDescription = "Search", tint = ZeroPalette.Text)
                 }
-                ChromeMenu(onOpen)
+                ChromeMenu(onOpen, onReload)
             }
         }
 
@@ -1668,7 +1685,7 @@ private fun RowScope.SearchField(text: String, onEdit: () -> Unit, onClear: () -
 
 /** The overflow button, worn by both headers: it belongs to the shell, not the page. */
 @Composable
-private fun ChromeMenu(onOpen: (Overlay) -> Unit) {
+private fun ChromeMenu(onOpen: (Overlay) -> Unit, onReload: () -> Unit) {
     var menu by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { menu = true }) {
@@ -1677,6 +1694,11 @@ private fun ChromeMenu(onOpen: (Overlay) -> Unit) {
         // Anchored to the button, not to the bar: a menu that opened under the
         // app title would be pointing at the wrong thing.
         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+            DropdownMenuItem(
+                text = { Text("Refresh") },
+                leadingIcon = { Icon(Icons.Filled.Refresh, null) },
+                onClick = { menu = false; onReload() },
+            )
             DropdownMenuItem(
                 text = { Text("Downloads") },
                 leadingIcon = { Icon(Icons.Filled.Download, null) },

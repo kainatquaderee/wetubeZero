@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -65,6 +66,7 @@ internal fun PlayerSheet(
     onCaptions: (Boolean) -> Unit,
     onDownload: (DownloadKind) -> Unit,
     onAudioOnly: () -> Unit,
+    onReload: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(
@@ -140,6 +142,21 @@ internal fun PlayerSheet(
                 ) {
                     Icon(
                         Icons.Filled.MusicNote,
+                        contentDescription = null,
+                        tint = ZeroPalette.Muted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            SettingGroup(title = "Page") {
+                SettingRow(
+                    title = "Reload page",
+                    subtitle = "Recover a blank or stuck player",
+                    onClick = onReload,
+                ) {
+                    Icon(
+                        Icons.Filled.Refresh,
                         contentDescription = null,
                         tint = ZeroPalette.Muted,
                         modifier = Modifier.size(20.dp),

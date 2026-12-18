@@ -131,9 +131,10 @@ PAGES["ui_App"] = [
                 "Tabs: Home · Shorts · Subscriptions ·\n"
                 "Library · You. Settings lives on the You\n"
                 "tab — YouTube's own You tab is the same\n"
-                "screen as Library, ours is not. Downloads\n"
-                "and About stay behind the top-bar ⋮, so\n"
-                "the bar never grows a sixth entry.",
+                "screen as Library, ours is not. Refresh,\n"
+                "Downloads and About stay behind the\n"
+                "top-bar ⋮, so the bar never grows a\n"
+                "sixth entry.",
                 960,
                 340,
                 w=370,
@@ -357,17 +358,19 @@ PAGES["ui_App"] += [
         meta="ui/App.kt — back bar, header, subscribe, and the shared five-way bar",
         h=900,
         nodes=[
-            node("s", "start", "ChannelChrome(channel, tab, onTab, onBack, onSubscribe)", 40, 40, w=660),
+            node("s", "start", "ChannelChrome(channel, tab, onTab, onBack, onReload, onSubscribe)", 40, 40, w=760),
             node(
                 "p1",
                 "proc",
                 "Top row (ChannelBars.Top)\n"
                 "  Back IconButton -> onBack\n"
-                "  channel.name, titleMedium, ellipsis",
+                "  channel.name, titleMedium, ellipsis\n"
+                "  Refresh IconButton -> onReload\n"
+                "  // engine.reload(): native GeckoSession reload",
                 40,
                 160,
-                w=460,
-                h=100,
+                w=520,
+                h=130,
             ),
             node(
                 "p2",
@@ -2202,9 +2205,9 @@ PAGES["ui_PlayerSheet"] = [
     page(
         "PlayerSheet — one gear instead of five buttons",
         meta="ui/watch/PlayerSheet.kt — ModalBottomSheet over the watch screen",
-        h=950,
+        h=1240,
         nodes=[
-            node("s", "start", "PlayerSheet(app, player, onSpeed, onQuality, onCaptions,\n onDownload, onAudioOnly, onDismiss)", 40, 40, w=560),
+            node("s", "start", "PlayerSheet(app, player, onSpeed, onQuality, onCaptions,\n onDownload, onAudioOnly, onReload, onDismiss)", 40, 40, w=580),
             node(
                 "p1",
                 "proc",
@@ -2262,7 +2265,18 @@ PAGES["ui_PlayerSheet"] = [
                 w=480,
                 h=160,
             ),
-            node("e", "end", "Every choice → app.update + page command", 40, 960, w=440),
+            node(
+                "g5",
+                "group",
+                "Page\n"
+                "Reload page → onReload  Refresh icon\n"
+                "subtitle: \"Recover a blank or stuck player\"",
+                40,
+                950,
+                w=480,
+                h=100,
+            ),
+            node("e", "end", "Every choice → app.update + page command", 40, 1110, w=460),
             node(
                 "n1",
                 "note",
@@ -2308,7 +2322,8 @@ PAGES["ui_PlayerSheet"] = [
             edge("g1", "g2"),
             edge("g2", "g3"),
             edge("g3", "g4"),
-            edge("g4", "e"),
+            edge("g4", "g5"),
+            edge("g5", "e"),
         ],
     ),
 ]

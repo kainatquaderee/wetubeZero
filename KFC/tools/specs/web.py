@@ -1375,6 +1375,124 @@ PAGES["web_PageEngine"] += [
             edge("p8", "e4"),
         ],
     ),
+    page(
+        "WebEngine.reload() / recoverContentProcess() — native blank-page recovery",
+        meta="web/WebEngine.kt — session reload survives a dead bridge and a dead content process",
+        h=1120,
+        nodes=[
+            node("s", "start", "reload()   // user Refresh", 40, 40, w=320),
+            node(
+                "p1",
+                "proc",
+                "main.post {\n"
+                "  contentLost = false\n"
+                "  recoverAt = 0; autoRecoveries = 0\n"
+                "  reloadNative()\n"
+                "}",
+                40,
+                150,
+                w=380,
+                h=120,
+            ),
+            node(
+                "p2",
+                "proc",
+                "reloadNative()\n"
+                "ready = false   // hold queued cmds\n"
+                "target = _url.value",
+                40,
+                320,
+                w=380,
+                h=100,
+            ),
+            node("d1", "dec", "session.isOpen ?", 55, 470, w=300, h=110),
+            node(
+                "p3",
+                "proc",
+                "Bridge.runtime?.let { session.open(it) }\n"
+                "loadUri(target or HOME_URL)",
+                480,
+                470,
+                w=420,
+                h=90,
+            ),
+            node("d2", "dec", "target blank / about:blank ?", 55, 630, w=380, h=120),
+            node("p4", "proc", "session.loadUri(HOME_URL)", 500, 635, w=320, h=66),
+            node("e1", "end", "Fresh document", 40, 860, w=260),
+            node("p5", "proc", "session.reload()", 860, 635, w=240, h=66),
+            node(
+                "s2",
+                "start",
+                "PageContent.onCrash / onKill",
+                900,
+                40,
+                w=380,
+            ),
+            node(
+                "p6",
+                "proc",
+                "main.post { recoverContentProcess() }\n"
+                "contentLost = true\n"
+                "if (hostStopped) wait for onHostStarted",
+                900,
+                150,
+                w=420,
+                h=120,
+            ),
+            node(
+                "d3",
+                "dec",
+                "autoRecoveries < 2 &&\nnow - recoverAt >= 8 s ?",
+                930,
+                330,
+                w=380,
+                h=130,
+            ),
+            node(
+                "p7",
+                "proc",
+                "recoverAt = now; autoRecoveries++\n"
+                "contentLost = false; reloadNative()\n"
+                "// onReady() resets the crash streak",
+                900,
+                530,
+                w=420,
+                h=110,
+            ),
+            node("e2", "end", "wait for manual Refresh", 900, 710, w=320),
+            node("e3", "end", "one native reload", 480, 760, w=280),
+            node(
+                "n1",
+                "note",
+                "The old cmd(\"reload\") needed page.js, which is\n"
+                "exactly what is gone on a blank page or dead\n"
+                "content process. GeckoView reloads the session\n"
+                "itself; the fresh document re-pushes mode,\n"
+                "fullscreen and settings in onReady().",
+                40,
+                960,
+                w=460,
+                h=140,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "d1"),
+            edge("d1", "p3", "NO"),
+            edge("p3", "e3"),
+            edge("d1", "d2", "YES"),
+            edge("d2", "p4", "YES"),
+            edge("d2", "p5", "NO"),
+            edge("p4", "e1"),
+            edge("p5", "e1"),
+            edge("s2", "p6"),
+            edge("p6", "d3"),
+            edge("d3", "p7", "YES"),
+            edge("p7", "e3"),
+            edge("d3", "e2", "NO"),
+        ],
+    ),
 ]
 # ----------------------------------------------------------------- bridge
 

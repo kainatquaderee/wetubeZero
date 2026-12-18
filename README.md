@@ -139,7 +139,9 @@ The host pushes down through `window.__wz.cmd({cmd, arg})`:
 `speed`, `normalSpeed`, `faster`, `slower`, `quality`, `audioOnly`, `bgAudio`,
 `captions`, `theater`/`rotate`, `fullscreen`, `pip`, `sponsor`, `dislikes`,
 `related`, `comments`, `open`, `target`, `navigate`, `back`, `forward`, `reload`. The ad-block switch is the one command
-that does not reach the page at all: it is marked `ctl` and stops in `bg.js`.
+that does not reach the page at all: it is marked `ctl` and stops in `bg.js`. `reload` is a page command only for
+compatibility — the host's own `WebEngine.reload()` is native-first (`GeckoSession.reload()`, or `loadUri(HOME_URL)`
+for a blank address), so it still works when the page bridge is dead.
 
 The bridge is **top-frame only**: both `relay.js` and the page script post only when
 they are the top frame, the page stamps each message `top=1`, and `WebEngine` rejects
@@ -151,6 +153,18 @@ bad request.
 Display modes are CSS classes the host sets on `<html>`: `.wz-browse`, `.wz-watch`,
 `.wz-mini`, `.wz-audio`, `.wz-shorts`, plus `html.wz-native` to hide YouTube's own
 transport when ours is on screen.
+
+### Blank-page recovery
+
+A blank page or dead page bridge is recovered from the shell, not the page:
+
+- **Refresh** lives in the overflow `⋮` menu (every browse tab), as a header icon on feed and channel
+  screens, and as **Reload page** in the watch player sheet's Page group.
+- The action calls native `WebEngine.reload()`: `GeckoSession.reload()` for a live session, or
+  `loadUri(HOME_URL)` when the session has no usable address. It never relies on `page.js`.
+- A content-process `onCrash`/`onKill` gets up to two automatic reloads, at least 8 s apart; the
+  streak resets when the page reports `ready`. After that the host waits for a manual Refresh
+  instead of looping. A kill while backgrounded waits for the next foreground.
 
 ### Background playback
 
