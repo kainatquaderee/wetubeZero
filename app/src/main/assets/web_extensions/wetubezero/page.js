@@ -1713,6 +1713,9 @@
   function report() {
     var v = video();
     var id = currentVideoId();
+    // Left the video for a feed, channel or other page: forget it, so opening
+    // the same video again is reported as a fresh video to the host.
+    if (!id) lastVideoId = '';
     if (id && id !== lastVideoId) {
       lastVideoId = id;
       state.lastSegmentIdx = -1;

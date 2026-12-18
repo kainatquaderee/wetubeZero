@@ -3545,11 +3545,23 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
     page(
         "report() — the 1 s tick the whole native UI is built on",
         meta="app/src/main/assets/web_extensions/wetubezero/page.js — video change, rail retries, per-video re-apply, the speed re-assert, the state packet",
-        h=1560,
+        h=1700,
         nodes=[
             node("s", "start", "report()   // every 1000 ms, and once at boot", 40, 40, w=440),
             node("p1", "proc", "v = video()\nid = currentVideoId()", 40, 150, w=300, h=60),
-            node("d1", "dec", "id && id !== lastVideoId ?", 55, 250, w=320, h=116),
+            node("d0", "dec", "!id ?", 55, 230, w=300, h=110),
+            node(
+                "pr",
+                "proc",
+                "lastVideoId = ''\n"
+                "// left the video for a feed/channel: forget it so\n"
+                "// reopening the same video is reported as fresh",
+                500,
+                245,
+                w=420,
+                h=82,
+            ),
+            node("d1", "dec", "id && id !== lastVideoId ?", 55, 380, w=320, h=116),
             node(
                 "p2",
                 "proc",
@@ -3557,11 +3569,11 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "isShort = !!shortsId()\n"
                 "post({ type: 'video', videoId, title, channel, shorts: isShort })",
                 500,
-                240,
+                370,
                 w=500,
                 h=100,
             ),
-            node("d2", "dec", "isShort ?", 555, 400, w=240, h=116),
+            node("d2", "dec", "isShort ?", 555, 540, w=240, h=116),
             node(
                 "p3",
                 "proc",
@@ -3569,7 +3581,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "setInterval(2000): postRelated() until ++relTries >= 3\n"
                 "// the rail renders late and keeps filling in",
                 500,
-                580,
+                720,
                 w=520,
                 h=110,
             ),
@@ -3581,7 +3593,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "// YouTube navigated internally and the player object for the\n"
                 "// new video does not exist the instant the URL changes",
                 500,
-                750,
+                890,
                 w=520,
                 h=120,
             ),
@@ -3592,7 +3604,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "v.playbackRate !== state.speed &&\n"
                 "!(p && p.classList.contains('ad-showing')) ?",
                 620,
-                960,
+                1100,
                 w=420,
                 h=150,
             ),
@@ -3603,7 +3615,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "// YouTube's player dropped back to 1x under the running video;\n"
                 "// the chosen speed is a setting, so it is re-asserted",
                 600,
-                1150,
+                1290,
                 w=460,
                 h=110,
             ),
@@ -3618,17 +3630,17 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "// vw/vh = the viewport, so the host can tell a portrait frame\n"
                 "// stalled = playbackStalled(v, player(), kind)",
                 40,
-                980,
+                1120,
                 w=580,
                 h=130,
             ),
-            node("d5", "dec", "kind ?", 55, 1140, w=240, h=110),
+            node("d5", "dec", "kind ?", 55, 1280, w=240, h=110),
             node(
                 "p8",
                 "proc",
                 "channel  -> channelPageInfo(); post({ type: 'channel', info })",
                 440,
-                1120,
+                1260,
                 w=520,
                 h=66,
             ),
@@ -3638,7 +3650,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "shorts   -> shortsInfo(); post({ type: 'short', info })\n"
                 "            reportStall()   // a parked Short, if the handover stalled",
                 440,
-                1210,
+                1350,
                 w=520,
                 h=76,
             ),
@@ -3647,11 +3659,11 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "proc",
                 "isYouPage() (/feed/you) -> youPageInfo();\npost({ type: 'account', info })",
                 440,
-                1310,
+                1450,
                 w=520,
                 h=76,
             ),
-            node("e", "end", "the host has everything it draws", 40, 1440, w=420),
+            node("e", "end", "the host has everything it draws", 40, 1580, w=420),
             node(
                 "n1",
                 "note",
@@ -3690,7 +3702,10 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
         ],
         edges=[
             edge("s", "p1"),
-            edge("p1", "d1"),
+            edge("p1", "d0"),
+            edge("d0", "pr", "YES — left the video"),
+            edge("d0", "d1", "NO"),
+            edge("pr", "d1"),
             edge("d1", "p2", "YES — a new video"),
             edge("d1", "p6", "NO"),
             edge("p2", "d2"),
