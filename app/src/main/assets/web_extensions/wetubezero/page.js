@@ -897,6 +897,12 @@
     'html.wz-mini ytm-mobile-topbar-renderer,html.wz-mini ytm-pivot-bar-renderer,',
     'html.wz-mini ytm-bottom-navigation,html.wz-mini ytm-masthead,',
     'html.wz-mini .mobile-topbar-header{display:none !important}',
+    /* MINI — YouTube's related-filter chip bar (All / From <video> / Related /
+       For you) has no place in the mini rail: it would sit mid-feed and its
+       row steals height from the related cards. Hide it. */
+    'html.wz-mini ytm-chip-cloud-renderer,html.wz-mini yt-related-chip-cloud-renderer,',
+    'html.wz-mini ytm-related-chip-cloud-renderer,html.wz-mini ytm-feed-filter-chip-bar-renderer,',
+    'html.wz-mini yt-chip-cloud-bar-renderer,html.wz-mini .chip-bar{display:none !important}',
     'html.wz-mini #player-container-id{position:fixed !important;left:auto !important;',
     '  right:10px !important;top:auto !important;bottom:10px !important;',
     '  width:61vw !important;height:34.3125vw !important;z-index:2100 !important;',

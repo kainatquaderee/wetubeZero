@@ -96,7 +96,7 @@ is a page we handed over to YouTube entirely.
 | --- | --- |
 | `BROWSE` | the feed, with our top bar and bottom tabs |
 | `WATCH` | the watch page with our transport overlay drawn over the picture |
-| `MINI` | the page's own player pinned into a corner, with a small native strip |
+| `MINI` | the page's own player pinned into a corner, with a small native strip; YouTube's related-filter chip bar is hidden |
 | `AUDIO` | our own music screen; the page's picture is hidden |
 | `FULLSCREEN` | landscape, system bars hidden, the page's picture filling the width |
 | `CHANNEL` | YouTube's channel page with our own header bar, subscribe pill and bottom tabs over it |
