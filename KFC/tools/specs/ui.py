@@ -869,8 +869,9 @@ PAGES["ui_WatchOverlay"] = [
             node(
                 "p3",
                 "proc",
-                "left edge: command(\"seekRelative\", -10)\nright edge: command(\"seekRelative\", +10)\n"
-                "centre: command(\"playPause\")",
+                "left edge: command(\"seekBy\", \"-10\")\nright edge: command(\"seekBy\", \"10\")\n"
+                "centre: command(\"playPause\")\n"
+                "// page adds the delta to its own currentTime and clamps",
                 450,
                 620,
                 w=370,
@@ -1721,7 +1722,9 @@ PAGES["ui_Gestures"] = [
                 "  onDoubleTap → third = size.width / 3f\n"
                 "    x < third      → onSeekBy(-10.0)\n"
                 "    x > third*2f   → onSeekBy(+10.0)\n"
-                "    else           → onCentreTap()  // play/pause",
+                "    else           → onCentreTap()  // play/pause\n"
+                "callbacks read through rememberUpdatedState so the pointer\n"
+                "node never keeps a stale lambda",
                 940,
                 180,
                 w=440,
@@ -2543,6 +2546,88 @@ PAGES["ui_Theme"] = [
             edge("s", "g1", "", dashed=True),
             edge("s", "g2", "", dashed=True),
             edge("s", "g3", "", dashed=True),
+        ],
+    ),
+]
+
+PAGES["ui_App"] += [
+    page(
+        "BrowseChrome — search clear ×, filters sheet, active field",
+        meta="ui/App.kt — results header with native search filters and a clear button inside the field",
+        h=1050,
+        nodes=[
+            node("s", "start", "BrowseChrome(tab, blocked, url, filters, ...)", 40, 40, w=520),
+            node(
+                "p1",
+                "proc",
+                "row: Back / SearchField(weight 1) / Mic / Tune / ChromeMenu\n"
+                "filters != null -> Tune IconButton (Accent when a filter is selected)",
+                40,
+                170,
+                w=560,
+                h=90,
+            ),
+            node("d1", "dec", "searching (field active) ?", 55, 300, w=300, h=110),
+            node(
+                "p2",
+                "proc",
+                "TextField trailingIcon = Close (\"Clear search text\")\n"
+                "onClick: query = \"\"\n"
+                "// clear × inside the active field; external Cancel X unchanged",
+                500,
+                290,
+                 w=500,
+                h=100,
+            ),
+            node("e1", "end", "search text cleared in place", 500, 450, w=340),
+            node("d2", "dec", "filterSheet && filters != null ?", 55, 480, w=360, h=116),
+            node("e2", "end", "results page, no sheet", 55, 660, w=260),
+            node(
+                "p3",
+                "proc",
+                "SearchFilterSheet(filters, onPick, onDismiss)\n"
+                "ModalBottomSheet(Elevated): title + each group's ChoiceFlow of ZeroChips\n"
+                "selected chip = option.selected; onPick(url): close + onFilter(url)",
+                500,
+                620,
+                w=560,
+                h=120,
+            ),
+            node(
+                "p4",
+                "proc",
+                "onFilter(url) -> engine.cmdText(\"filter\", url)\n"
+                "// page navigates location.href = withAccount(url)\n"
+                "// filters cleared when searchQueryOf(url) == null",
+                500,
+                790,
+                w=560,
+                h=100,
+            ),
+            node("e3", "end", "filtered results, account kept", 500, 940, w=360),
+            node(
+                "n1",
+                "note",
+                "LaunchedEffect(filters) closes the sheet when the page leaves\n"
+                "results or a fresh report has no filters, so stale rows never\n"
+                "linger. The clear × sits inside the TextField so it only shows\n"
+                "while typing, next to the text.",
+                1080,
+                290,
+                w=420,
+                h=150,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "d1"),
+            edge("d1", "p2", "YES"),
+            edge("p2", "e1"),
+            edge("d1", "d2", "NO"),
+            edge("d2", "e2", "NO"),
+            edge("d2", "p3", "YES"),
+            edge("p3", "p4"),
+            edge("p4", "e3"),
         ],
     ),
 ]

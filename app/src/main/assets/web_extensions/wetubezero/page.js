@@ -258,6 +258,51 @@
     return document.querySelector('video');
   }
 
+  // TEMP seek/position instrumentation. Logs every <video> and the player API
+  // so logcat shows which element the host is talking to.
+  function videoInfo(el, idx) {
+    try {
+      var p = player();
+      var inPlayer = !!(p && p.contains(el));
+      var r = el.getBoundingClientRect();
+      var src = el.currentSrc || el.src || '';
+      return '#' + idx + (inPlayer ? '[P]' : '[OUT]') +
+        ' id=' + (el.id || '-') +
+        ' cls=' + String(el.className || '-').slice(0, 40) +
+        ' t=' + (el.currentTime || 0).toFixed(2) +
+        ' d=' + (isFinite(el.duration) ? el.duration.toFixed(2) : el.duration) +
+        ' p=' + (el.paused ? 1 : 0) +
+        ' rs=' + el.readyState +
+        ' sk=' + (el.seeking ? 1 : 0) +
+        ' r=' + (el.playbackRate || 1) +
+        ' ' + (el.videoWidth || 0) + 'x' + (el.videoHeight || 0) +
+        ' rc=' + Math.round(r.left) + ',' + Math.round(r.top) + ',' + Math.round(r.width) + 'x' + Math.round(r.height) +
+        ' src=' + src.slice(0, 60);
+    } catch (e) { return '#' + idx + ' err=' + e; }
+  }
+
+  function videoTrace(tag) {
+    try {
+      var p = document.getElementById('movie_player');
+      var vs = document.querySelectorAll('video');
+      var parts = [];
+      for (var i = 0; i < vs.length && i < 4; i++) parts.push(videoInfo(vs[i], i));
+      var api = 'none';
+      if (p) {
+        api = 'id=' + (p.id || '-') +
+          ' cts=' + (typeof p.getCurrentTime === 'function' ? Number(p.getCurrentTime()).toFixed(2) : 'na') +
+          ' dur=' + (typeof p.getDuration === 'function' ? Number(p.getDuration()).toFixed(2) : 'na') +
+          ' st=' + (typeof p.getPlayerState === 'function' ? p.getPlayerState() : 'na') +
+          ' ad=' + (p.classList.contains('ad-showing') ? 1 : 0) +
+          ' seekTo=' + (typeof p.seekTo === 'function' ? 1 : 0);
+      }
+      log('[trace ' + tag + '] path=' + location.pathname +
+        ' n=' + vs.length +
+        ' player{' + api + '}' +
+        ' vids{' + parts.join(' | ') + '}');
+    } catch (_) {}
+  }
+
   function currentVideoId() {
     try {
       var u = new URL(location.href);
@@ -1478,6 +1523,11 @@
     var name = message && message.cmd;
     var arg = message ? message.arg : null;
     var v = video();
+    if (name === 'seek' || name === 'seekBy' || name === 'play' || name === 'pause' ||
+        name === 'playpause' || name === 'mode' || name === 'full' ||
+        name === 'recue' || name === 'healing') {
+      log('[cmd] ' + name + ' arg=' + JSON.stringify(arg) + ' v=' + (v ? v.currentTime.toFixed(2) : 'none'));
+    }
     switch (name) {
       case 'mode':
         state.mode = String(arg || 'BROWSE').toUpperCase();
@@ -1520,8 +1570,31 @@
         return true;
       case 'next': return stepVideo(1);
       case 'prev': return stepVideo(-1);
-      case 'seek': if (v) v.currentTime = Math.max(0, Number(arg) || 0); return true;
-      case 'seekBy': if (v) v.currentTime = Math.max(0, v.currentTime + (Number(arg) || 0)); return true;
+      case 'seek': {
+        var seekTo = Math.max(0, Number(arg) || 0);
+        if (v && isFinite(v.duration) && v.duration > 0) {
+          seekTo = Math.min(seekTo, Math.max(0, v.duration - 0.05));
+        }
+        videoTrace('seek-pre target=' + seekTo.toFixed(2));
+        if (v) v.currentTime = seekTo;
+        videoTrace('seek-post target=' + seekTo.toFixed(2));
+        setTimeout(function () { videoTrace('seek+400 target=' + seekTo.toFixed(2)); }, 400);
+        setTimeout(function () { videoTrace('seek+1500 target=' + seekTo.toFixed(2)); }, 1500);
+        return true;
+      }
+      case 'seekBy': {
+        var byDelta = Number(arg) || 0;
+        var byTo = v ? Math.max(0, v.currentTime + byDelta) : 0;
+        if (v && isFinite(v.duration) && v.duration > 0) {
+          byTo = Math.min(byTo, Math.max(0, v.duration - 0.05));
+        }
+        videoTrace('seekBy-pre delta=' + byDelta + ' target=' + byTo.toFixed(2));
+        if (v) v.currentTime = byTo;
+        videoTrace('seekBy-post target=' + byTo.toFixed(2));
+        setTimeout(function () { videoTrace('seekBy+400 target=' + byTo.toFixed(2)); }, 400);
+        setTimeout(function () { videoTrace('seekBy+1500 target=' + byTo.toFixed(2)); }, 1500);
+        return true;
+      }
       case 'speed': setSpeed(Number(arg) || 1); return true;
       case 'normalSpeed': setSpeed(1); return true;
       case 'faster': setSpeed(Math.min(4, round2((v ? v.playbackRate : 1) + 0.25))); return true;
@@ -1559,6 +1632,14 @@
       case 'open': return openVideo(String(arg || ''));
       case 'comments': return comments(String(arg || 'open'));
       case 'navigate': location.href = withAccount(String(arg)); return true;
+      // A native filter choice: navigate to YouTube's own filtered results URL,
+      // keeping the selected account in the address so the reload stays on it.
+      case 'filter': {
+        var filterUrl = String(arg || '');
+        if (!filterUrl) return false;
+        location.href = withAccount(filterUrl);
+        return true;
+      }
       case 'back': history.back(); return true;
       case 'forward': history.forward(); return true;
       case 'reload': location.reload(); return true;
@@ -1733,6 +1814,96 @@
    * Reported again while it lasts, because the first touch may have landed a
    * moment too early; the host is what keeps that from being a tap a second.
    */
+  /*
+   * The results page's own filter sheet, read off the page's data model.
+   *
+   * YouTube's mobile search filters are a set of `<select>` rows inside a hidden
+   * sub-menu. GeckoView has no PromptDelegate, so the engine's dropdown is
+   * refused and the page's own controls cannot be used; instead the groups and
+   * their navigation URLs are lifted into `ytInitialData`, the host draws them
+   * natively (BrowseChrome), and picking one navigates to that URL with the
+   * selected account kept. The model is only re-read when the results URL or
+   * the data object changes, and only a real change is posted.
+   */
+  var lastFiltersKey = '';
+  var lastFiltersSource = null;
+  var lastFiltersSig = '';
+
+  function labelOf(o) {
+    if (!o) return '';
+    return o.simpleText || dig(o, 'runs', 0, 'text') || '';
+  }
+
+  function findSearchSubMenu(o, depth) {
+    if (!o || typeof o !== 'object' || depth > 14) return null;
+    if (o.searchSubMenuRenderer) return o.searchSubMenuRenderer;
+    if (Array.isArray(o)) {
+      for (var i = 0; i < o.length; i++) {
+        var hit = findSearchSubMenu(o[i], depth + 1);
+        if (hit) return hit;
+      }
+      return null;
+    }
+    for (var k in o) {
+      if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+      var found = findSearchSubMenu(o[k], depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+
+  function searchFiltersModel() {
+    var root = window.ytInitialData;
+    if (!root) return null;
+    var menu = dig(root, 'contents', 'sectionListRenderer', 'subMenu', 'searchSubMenuRenderer') ||
+      findSearchSubMenu(root, 0);
+    if (!menu) return null;
+    var groups = [];
+    var rawGroups = menu.groups || [];
+    for (var i = 0; i < rawGroups.length; i++) {
+      var grp = rawGroups[i].searchFilterGroupRenderer || rawGroups[i];
+      var options = [];
+      var rawFilters = grp.filters || [];
+      for (var j = 0; j < rawFilters.length; j++) {
+        var fr = rawFilters[j].searchFilterRenderer || rawFilters[j];
+        var label = labelOf(fr.label);
+        var url = dig(fr, 'navigationEndpoint', 'commandMetadata', 'webCommandMetadata', 'url') || '';
+        if (!label || !url) continue;
+        options.push({
+          label: label,
+          selected: fr.status === 'FILTER_STATUS_SELECTED',
+          url: url,
+        });
+      }
+      if (options.length) groups.push({ title: labelOf(grp.title), options: options });
+    }
+    if (!groups.length) return null;
+    return { title: labelOf(menu.title) || 'Filters', groups: groups };
+  }
+
+  function reportFilters() {
+    if (!/^\/results/.test(location.pathname)) {
+      if (lastFiltersSig !== '') {
+        lastFiltersSig = '';
+        lastFiltersKey = '';
+        lastFiltersSource = null;
+        post({ type: 'filters', title: '', groups: [] });
+      }
+      return;
+    }
+    var key = location.pathname + location.search;
+    if (key === lastFiltersKey && window.ytInitialData === lastFiltersSource) return;
+    var model = searchFiltersModel();
+    // Data can lag the URL by a tick; try again next report.
+    if (!model) return;
+    lastFiltersKey = key;
+    lastFiltersSource = window.ytInitialData;
+    var sig = JSON.stringify(model);
+    if (sig === lastFiltersSig) return;
+    lastFiltersSig = sig;
+    post({ type: 'filters', title: model.title, groups: model.groups });
+  }
+
   function reportStall() {
     var id = shortsId();
     if (!id || !shortsParked()) return;
@@ -1795,6 +1966,26 @@
     // video id is sticky, so without this it used to keep the watch screen on
     // top of a channel the user had navigated to.
     var kind = pageKind();
+    var stalled = playbackStalled(v, p, kind);
+    if (stalled) {
+      var nowStall = Date.now();
+      if (nowStall - (state.lastStallLog || 0) > 2000) {
+        state.lastStallLog = nowStall;
+        var errCode = -1;
+        try { errCode = (p && p.getVideoData && p.getVideoData().errorCode) || 0; } catch (_) {}
+        var errCard = document.querySelector('yt-playability-error-supported-renderers');
+        log('[stall] id=' + id + ' t=' + (v ? v.currentTime.toFixed(2) : 'na') +
+          ' dur=' + (v && isFinite(v.duration) ? v.duration.toFixed(2) : 'na') +
+          ' paused=' + (v ? (v.paused ? 1 : 0) : 'na') +
+          ' rs=' + (v ? v.readyState : 'na') +
+          ' ended=' + (v ? (v.ended ? 1 : 0) : 'na') +
+          ' st=' + (p && p.getPlayerState ? p.getPlayerState() : 'na') +
+          ' errCode=' + errCode +
+          ' card=' + (errCard ? (errCard.offsetHeight || 0) + ':' +
+            String(errCard.textContent || '').trim().slice(0, 80) : 'none'));
+      }
+    }
+    reportFilters();
     post({
       type: 'state',
       kind: kind,
@@ -1818,7 +2009,7 @@
       // Playback that has died and cannot restart itself. The page can see the
       // shape; only the host can make the touch that revives it, so this is the
       // whole of the page's part in the recovery. See playbackStalled.
-      stalled: playbackStalled(v, p, kind),
+      stalled: stalled,
     });
     if (kind === 'channel') {
       var info = channelPageInfo();
@@ -1830,6 +2021,11 @@
     } else if (isYouPage()) {
       var yinfo = youPageInfo();
       if (yinfo) post({ type: 'account', info: yinfo });
+    }
+    if (kind === 'watch' || kind === 'shorts') {
+      videoTrace('tick kind=' + kind + ' repT=' + (v ? v.currentTime.toFixed(2) : 'na') +
+        ' repD=' + (v && isFinite(v.duration) ? v.duration.toFixed(2) : 'na') +
+        ' paused=' + (v ? (v.paused ? 1 : 0) : 'na'));
     }
   }
 

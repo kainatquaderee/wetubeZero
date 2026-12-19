@@ -1,8 +1,12 @@
 package dev.wetube.zero.ui
 
+import android.util.Log
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.pointerInput
@@ -14,9 +18,14 @@ import androidx.compose.ui.input.pointer.pointerInput
  * These are two separate pointer-input nodes on purpose. The hold detector never
  * consumes anything, so the tap detector stays subscribed and a long press does
  * not swallow the taps around it.
+ *
+ * Both nodes keep their gesture state for the life of the screen, so every
+ * callback is read through [rememberUpdatedState]: a lamda captured once would
+ * keep the player position and pause state from the moment the video opened.
  */
 
 /** 2× for as long as the finger is down. */
+@Composable
 fun Modifier.holdToTwoX(
     enabled: Boolean,
     onHold: () -> Unit,
@@ -24,6 +33,8 @@ fun Modifier.holdToTwoX(
 ): Modifier = if (!enabled) {
     this
 } else {
+    val hold by rememberUpdatedState(onHold)
+    val release by rememberUpdatedState(onRelease)
     pointerInput(Unit) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
@@ -34,10 +45,10 @@ fun Modifier.holdToTwoX(
                 if (!change.pressed) break
                 if (!held && change.uptimeMillis - down.uptimeMillis >= HOLD_MS) {
                     held = true
-                    onHold()
+                    hold()
                 }
             }
-            if (held) onRelease()
+            if (held) release()
         }
     }
 }
@@ -46,6 +57,7 @@ fun Modifier.holdToTwoX(
  * Tap toggles the controls; a double tap on the left/right third jumps ∓10s and
  * a double tap in the middle plays/pauses.
  */
+@Composable
 fun Modifier.playerGestures(
     enabled: Boolean,
     onTap: () -> Unit,
@@ -54,16 +66,26 @@ fun Modifier.playerGestures(
 ): Modifier = if (!enabled) {
     this
 } else {
+    val tap by rememberUpdatedState(onTap)
+    val seekBy by rememberUpdatedState(onSeekBy)
+    val centre by rememberUpdatedState(onCentreTap)
     pointerInput(Unit) {
         detectTapGestures(
-            onTap = { onTap() },
+            onTap = { tap() },
             onDoubleTap = { offset: Offset ->
                 val third = size.width / 3f
-                when {
-                    offset.x < third -> onSeekBy(-10.0)
-                    offset.x > third * 2f -> onSeekBy(10.0)
-                    else -> onCentreTap()
+                val delta = when {
+                    offset.x < third -> -10.0
+                    offset.x > third * 2f -> 10.0
+                    else -> 0.0
                 }
+                Log.d(
+                    "wetubeZero",
+                    "[gesture] doubleTap x=${offset.x.toInt()} w=${size.width.toInt()} " +
+                        "where=${if (delta < 0) "left" else if (delta > 0) "right" else "centre"} " +
+                        "delta=$delta",
+                )
+                if (delta != 0.0) seekBy(delta) else centre()
             },
         )
     }

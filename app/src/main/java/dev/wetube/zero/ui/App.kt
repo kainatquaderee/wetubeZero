@@ -55,14 +55,18 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Subscriptions
 import androidx.compose.material.icons.filled.SwitchAccount
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
@@ -117,6 +121,7 @@ import dev.wetube.zero.web.ChannelInfo
 import dev.wetube.zero.web.PageEvent
 import dev.wetube.zero.web.PageMode
 import dev.wetube.zero.web.PlayerState
+import dev.wetube.zero.web.SearchFilters
 import dev.wetube.zero.web.WebEngine
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
@@ -190,6 +195,7 @@ fun ZeroRoot(
     val channelPage by engine.channelPage.collectAsStateWithLifecycle()
     val pageUrl by engine.url.collectAsStateWithLifecycle()
     val guest by engine.guest.collectAsStateWithLifecycle()
+    val filters by engine.filters.collectAsStateWithLifecycle()
     val saved by downloads.items.collectAsStateWithLifecycle()
 
     // The rail's images are known before the rail is: the moment the page
@@ -835,11 +841,13 @@ fun ZeroRoot(
                     tab = tab,
                     blocked = blocked,
                     url = pageUrl,
+                    filters = filters,
                     onTab = openTab,
                     onSearch = { query -> engine.load(searchUrl(query)) },
                     onBack = { engine.goBack() },
                     onClearSearch = { openTab(tab) },
                     onReload = { engine.reload() },
+                    onFilter = { url -> engine.cmdText("filter", url) },
                     onOpen = { which ->
                         overlay = which
                         engine.setMode(PageMode.BROWSE)
@@ -1119,6 +1127,60 @@ private fun ChannelChrome(
         Spacer(Modifier.weight(1f))
 
         ZeroBottomBar(tab = tab, onTab = onTab)
+    }
+}
+
+/**
+ * YouTube's search filters, drawn natively.
+ *
+ * On the mobile results page the real controls are a hidden sub-menu of
+ * `<select>` rows, and GeckoView has no PromptDelegate to open a native
+ * dropdown, so they are unusable in the web view. The page lifts the same model
+ * from `ytInitialData` ([SearchFilters]) and selecting a chip sends its results
+ * URL back through the `filter` command.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SearchFilterSheet(
+    filters: SearchFilters,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = ZeroPalette.Elevated,
+        contentColor = ZeroPalette.Text,
+        scrimColor = ZeroPalette.Scrim,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = ZeroPalette.Outline) },
+    ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(bottom = 24.dp),
+        ) {
+            Text(
+                text = filters.title.ifBlank { "Filters" },
+                style = MaterialTheme.typography.titleLarge,
+                color = ZeroPalette.Text,
+                modifier = Modifier.padding(start = 22.dp, top = 2.dp, bottom = 2.dp),
+            )
+            filters.groups.forEach { group ->
+                if (group.title.isNotBlank()) {
+                    Text(
+                        text = group.title.uppercase(),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZeroPalette.Dim,
+                        modifier = Modifier.padding(start = 22.dp, top = 18.dp),
+                    )
+                }
+                ChoiceFlow(
+                    options = group.options.map { it.url to it.label },
+                    selected = group.options.firstOrNull { it.selected }?.url ?: "",
+                    onSelect = onPick,
+                )
+            }
+        }
     }
 }
 
@@ -1512,11 +1574,13 @@ private fun BrowseChrome(
     tab: ZeroTab,
     blocked: Int,
     url: String,
+    filters: SearchFilters?,
     onTab: (ZeroTab) -> Unit,
     onSearch: (String) -> Unit,
     onBack: () -> Unit,
     onClearSearch: () -> Unit,
     onReload: () -> Unit,
+    onFilter: (String) -> Unit,
     onOpen: (Overlay) -> Unit,
 ) {
     // Which search the page under this bar is answering, if any. That is the
@@ -1527,7 +1591,14 @@ private fun BrowseChrome(
     var searching by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
+    var filterSheet by remember { mutableStateOf(false) }
     val focus = remember { FocusRequester() }
+
+    // Filters belong to the results page that reported them; leaving it or a
+    // fresh report without them closes the sheet rather than showing stale rows.
+    LaunchedEffect(filters) {
+        if (filters == null) filterSheet = false
+    }
 
     // A search that has been sent off owns the bar until the page answers it, so
     // the user's words stay put across the navigation instead of the header
@@ -1592,6 +1663,23 @@ private fun BrowseChrome(
                     onValueChange = { query = it },
                     placeholder = { Text("Search YouTube", color = ZeroPalette.Dim) },
                     singleLine = true,
+                    trailingIcon = if (query.isNotEmpty()) {
+                        {
+                            IconButton(
+                                onClick = { query = "" },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    Icons.Filled.Close,
+                                    contentDescription = "Clear search text",
+                                    tint = ZeroPalette.Muted,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { send(query) }),
                     colors = TextFieldDefaults.colors(
@@ -1631,6 +1719,19 @@ private fun BrowseChrome(
                         tint = ZeroPalette.Text,
                     )
                 }
+                if (filters != null) {
+                    IconButton(onClick = { filterSheet = true }) {
+                        Icon(
+                            Icons.Filled.Tune,
+                            contentDescription = "Search filters",
+                            tint = if (filters.groups.any { g -> g.options.any { it.selected } }) {
+                                ZeroPalette.Accent
+                            } else {
+                                ZeroPalette.Text
+                            },
+                        )
+                    }
+                }
                 ChromeMenu(onOpen, onReload)
             } else {
                 Text(
@@ -1656,6 +1757,17 @@ private fun BrowseChrome(
         Spacer(Modifier.weight(1f))
 
         ZeroBottomBar(tab = tab, onTab = onTab)
+    }
+
+    if (filterSheet && filters != null) {
+        SearchFilterSheet(
+            filters = filters,
+            onPick = { url ->
+                filterSheet = false
+                onFilter(url)
+            },
+            onDismiss = { filterSheet = false },
+        )
     }
 }
 

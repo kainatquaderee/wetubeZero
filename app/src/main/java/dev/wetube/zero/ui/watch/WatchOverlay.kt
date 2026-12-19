@@ -1,6 +1,7 @@
 package dev.wetube.zero.ui.watch
 
 import android.content.res.Configuration
+import android.util.Log
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -186,6 +187,7 @@ fun WatchOverlay(
                     onScrub = { scrub = it },
                     onScrubDone = { value ->
                         scrub = null
+                        Log.d("wetubeZero", "[gesture] scrubDone value=$value")
                         onPageCmd("seek", value.toString())
                     },
                     onPageCmd = onPageCmd,
@@ -215,6 +217,7 @@ fun WatchOverlay(
                             onScrub = { scrub = it },
                             onScrubDone = { value ->
                                 scrub = null
+                                Log.d("wetubeZero", "[gesture] scrubDone value=$value")
                                 onPageCmd("seek", value.toString())
                             },
                             onPageCmd = onPageCmd,
@@ -287,10 +290,16 @@ fun WatchOverlay(
     }
 }
 
-/** Clamped relative seek; a negative target is the start of the video, not an error. */
+/**
+ * Relative seek, resolved against the page's own live clock.
+ *
+ * The host state arrives once a second, so an absolute target computed here
+ * would jump from wherever the last tick happened to be; the page already has
+ * the video element in hand and adds the delta to its current time.
+ */
 private fun seekBy(player: PlayerState, delta: Double, onPageCmd: (String, String) -> Unit) {
-    val target = (player.positionMs / 1000.0 + delta).coerceAtLeast(0.0)
-    onPageCmd("seek", target.toString())
+    Log.d("wetubeZero", "[gesture] seekBy delta=$delta hostPos=${player.positionMs / 1000.0}")
+    onPageCmd("seekBy", delta.toString())
 }
 
 // --------------------------------------------------------------------- inline

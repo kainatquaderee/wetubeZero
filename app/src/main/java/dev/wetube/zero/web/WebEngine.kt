@@ -14,6 +14,7 @@ import android.view.ViewGroup
 import dev.wetube.zero.core.HOME_URL
 import dev.wetube.zero.core.authUserOf
 import dev.wetube.zero.core.isExternalUrl
+import dev.wetube.zero.core.searchQueryOf
 import dev.wetube.zero.core.withAuthUser
 import org.mozilla.geckoview.AllowOrDeny
 import org.mozilla.geckoview.ContentBlocking
@@ -180,6 +181,29 @@ data class Related(
     val thumbUrl: String get() = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
 }
 
+/**
+ * One option in a search results filter group, straight from YouTube's own
+ * `searchSubMenuRenderer`: the selected state and the results URL the page would
+ * navigate to. The host picks one and sends its URL back as the `filter` command.
+ */
+data class FilterOption(
+    val label: String = "",
+    val selected: Boolean = false,
+    val url: String = "",
+)
+
+/** One group of search filters (type, upload date, duration, ...). */
+data class FilterGroup(
+    val title: String = "",
+    val options: List<FilterOption> = emptyList(),
+)
+
+/** The results page's filter sheet, for the native sheet in `BrowseChrome`. */
+data class SearchFilters(
+    val title: String = "",
+    val groups: List<FilterGroup> = emptyList(),
+)
+
 /** Things the page tells us that the UI has to react to. */
 sealed interface PageEvent {
     data object Ready : PageEvent
@@ -287,6 +311,16 @@ class WebEngine(
     val related: StateFlow<List<Related>> = _related.asStateFlow()
 
     /**
+     * The results page's filters, or null when the page is not a results page.
+     *
+     * YouTube's own filter controls live inside a hidden header and are native
+     * `<select>` prompts GeckoView cannot open, so the page hands us the same
+     * model and the host draws the choices natively.
+     */
+    private val _filters = MutableStateFlow<SearchFilters?>(null)
+    val filters: StateFlow<SearchFilters?> = _filters.asStateFlow()
+
+    /**
      * The dislike count the page's own badge shows.
      *
      * WATCH isolates the player and hides the page's like bar, so the number has
@@ -352,6 +386,7 @@ class WebEngine(
     private var healTries = 0
     private var healAt = 0L
     private var healSince = 0L
+    private var healMarkMs = 0L
     private var healPositionMs = 0L
     private var healing = false
 
@@ -432,8 +467,9 @@ class WebEngine(
 
     private fun createView(): GeckoView {
         val sessionSettings = GeckoSessionSettings.Builder()
-            // The page is YouTube's phone app: the same UA Chrome in mobile mode
-            // sends. A desktop UA would ask for markup this shell cannot frame.
+            // A truthful Firefox Android UA (see [MOBILE_UA], which explains why
+            // a Chrome UA is not an option here). A desktop UA would ask for
+            // markup this shell cannot frame.
             .userAgentMode(GeckoSessionSettings.USER_AGENT_MODE_MOBILE)
             .userAgentOverride(MOBILE_UA)
             .build()
@@ -815,9 +851,11 @@ class WebEngine(
     /** Sends one page command, or queues it until the page is ready. */
     private fun dispatch(name: String, argJson: String) {
         if (!ready) {
+            Log.d(TAG, "[host->page queued] $name $argJson")
             if (pending.size < MAX_PENDING) pending.addLast(name to argJson)
             return
         }
+        Log.d(TAG, "[host->page] $name $argJson")
         send(name, argJson)
     }
 
@@ -1039,6 +1077,7 @@ class WebEngine(
                 o.optBoolean("shorts"),
             )
             "related" -> applyRelated(o)
+            "filters" -> _filters.value = parseFilters(o)
             "channel" -> _channel.value = parseChannel(o.optJSONObject("info"))
             "short" -> _short.value = parseShort(o.optJSONObject("info"))
             // The You page's header, and Google's own chooser rows. Both are
@@ -1138,6 +1177,34 @@ class WebEngine(
         _related.value = out
     }
 
+    private fun parseFilters(o: JSONObject): SearchFilters? {
+        val arr = o.optJSONArray("groups") ?: return null
+        val groups = ArrayList<FilterGroup>()
+        for (i in 0 until arr.length()) {
+            val g = arr.optJSONObject(i) ?: continue
+            val rawOptions = g.optJSONArray("options") ?: continue
+            val options = ArrayList<FilterOption>()
+            for (j in 0 until rawOptions.length()) {
+                val opt = rawOptions.optJSONObject(j) ?: continue
+                val label = opt.optString("label")
+                val url = opt.optString("url")
+                if (label.isEmpty() || url.isEmpty()) continue
+                options.add(
+                    FilterOption(
+                        label = label,
+                        selected = opt.optBoolean("selected"),
+                        url = url,
+                    ),
+                )
+            }
+            if (options.isNotEmpty()) {
+                groups.add(FilterGroup(title = g.optString("title"), options = options))
+            }
+        }
+        if (groups.isEmpty()) return null
+        return SearchFilters(title = o.optString("title"), groups = groups)
+    }
+
     private fun applyState(o: JSONObject) {
         val page = PlayerState(
             videoId = o.optString("videoId"),
@@ -1205,16 +1272,28 @@ class WebEngine(
      */
     private fun healPlayback(page: PlayerState, stalled: Boolean) {
         val now = SystemClock.elapsedRealtime()
-        if (page.playing) {
+        val id = page.videoId
+        if (page.playing && !stalled) {
             // Alive. Where it is matters: a player that has given up reports
             // zero, so a recovery after this one has to resume from here.
-            healSince = now
+            healId = id
+            if (healSince == 0L) {
+                healSince = now
+                healMarkMs = page.positionMs
+            }
+            // Only real movement refills the ladder: a dead player can report
+            // "not paused, not stalled" for a few ticks with its clock frozen,
+            // and treating that as health would restart the rungs forever.
+            if (now - healSince >= HEAL_HEALTHY_MS && page.positionMs > healMarkMs + 300L) {
+                healTries = 0
+            }
             healPositionMs = page.positionMs
             clearHeal()
             return
         }
-        val id = page.videoId
         if (!stalled || id.isEmpty()) {
+            if (healing) Log.d(TAG, "playback no longer stalled on $id at ${page.positionMs / 1000}s")
+            healSince = 0L
             clearHeal()
             return
         }
@@ -1222,13 +1301,13 @@ class WebEngine(
             healId = id
             healTries = 0
             healPositionMs = 0L
-            healSince = now
             healAt = now + HEAL_QUIET_MS
         }
-        if (now - healSince >= HEAL_HEALTHY_MS) healTries = 0
+        healSince = 0L
         if (healTries >= HEAL_MAX_TRIES) {
             // Out of rungs. YouTube's own card goes back up, and stays up: there
             // is nothing left here that would not be the same failure again.
+            Log.w(TAG, "playback heal exhausted on $id at ${page.positionMs / 1000}s")
             setHealing(false)
             return
         }
@@ -1239,12 +1318,12 @@ class WebEngine(
         when (healTries) {
             1, 2 -> {
                 Log.w(TAG, "playback stalled on $id — asking for the gesture ($healTries)")
-                cmd("play")
+                touchPlay()
             }
             3, 4 -> {
                 Log.w(TAG, "playback stalled on $id — re-cueing at ${healPositionMs / 1000}s")
                 cmd("recue", seconds(healPositionMs))
-                cmd("play")
+                touchPlay()
             }
             else -> {
                 Log.w(TAG, "playback stalled on $id — new document at ${healPositionMs / 1000}s")
@@ -1269,6 +1348,22 @@ class WebEngine(
         load(if (at > 0L) watchUrl(id) + "&t=" + at + "s" else watchUrl(id))
     }
 
+    /**
+     * A real touch followed by an unconditional `play`.
+     *
+     * [cmd] decides whether to touch by asking whether the page thinks it is
+     * playing. A dead player that was told to play is not paused even though no
+     * frame can come out, so that test says yes and sends `play` with no gesture
+     * behind it — the one thing the engine will not accept while healing.
+     */
+    private fun touchPlay() {
+        if (!ready) {
+            cmd("play")
+            return
+        }
+        main.post { touchPlayer { dispatch("play", "null") } }
+    }
+
     /** Back to nothing happening, without forgetting the episode's budget. */
     private fun clearHeal() {
         healAt = 0L
@@ -1282,6 +1377,7 @@ class WebEngine(
     private fun setHealing(on: Boolean) {
         if (healing == on) return
         healing = on
+        Log.d(TAG, "healing=$on")
         cmd("healing", on.toString())
     }
 
@@ -1656,6 +1752,7 @@ class WebEngine(
             hasUserGesture: Boolean,
         ) {
             _url.value = url.orEmpty()
+            if (searchQueryOf(url) == null) _filters.value = null
             noteAuthUser(url)
         }
 
@@ -1862,14 +1959,17 @@ class WebEngine(
         private const val RESUME_SETTLE_MS = 1_500L
 
         /**
-         * A plain Chrome-on-Android UA. YouTube sniffs the browser and answers the
-         * default engine UA with a degraded page; sending the UA real Chrome
-         * sends gets us the app real Chrome gets. Google's account hosts get the
-         * truthful Firefox Android UA instead (see `bg.js` / `page.js`), because
-         * Google rejects a Chrome UA without Chrome's client hints.
+         * The engine's own truthful Firefox Android UA.
+         *
+         * A spoofed Chrome-on-Android UA was tried and rejected: YouTube's
+         * server accepted it but handed back a SABR/UMP playback session that
+         * died around 60 seconds in with `ump.spsrejectfailure`, resetting the
+         * video to zero and showing its "Something went wrong" card. A Chrome UA
+         * without Chrome's client hints also fares badly on Google's own account
+         * hosts. Matching GeckoView's actual engine keeps the stream YouTube
+         * expects and lets account sign-in work.
          */
         private const val MOBILE_UA =
-            "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) " +
-                "Chrome/126.0.0.0 Mobile Safari/537.36"
+            "Mozilla/5.0 (Android 14; Mobile; rv:140.0) Gecko/140.0 Firefox/140.0"
     }
 }

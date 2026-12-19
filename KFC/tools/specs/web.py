@@ -1185,26 +1185,28 @@ PAGES["web_PageEngine"] += [
                 40,
                 w=500,
             ),
-            node("d0", "dec", "page.playing ?", 55, 140, w=260, h=110),
+            node("d0", "dec", "page.playing && !stalled ?", 55, 140, w=260, h=110),
             node(
                 "p0",
                 "proc",
-                "healSince = now\n"
-                "healPositionMs = page.positionMs\n"
-                "clearHeal()\n"
-                "// alive: where it is matters, because a player that has\n"
-                "// given up reports zero and a later recovery resumes here",
+                "healId = id\n"
+                "if (healSince == 0L) { healSince = now; healMarkMs = page.positionMs }\n"
+                "if (now - healSince >= HEAL_HEALTHY_MS &&\n"
+                "    page.positionMs > healMarkMs + 300L) healTries = 0\n"
+                "healPositionMs = page.positionMs; clearHeal()\n"
+                "// alive: only real movement refills the ladder, and where it is\n"
+                "// matters because a dead player reports zero",
                 460,
                 130,
                 w=560,
-                h=120,
+                h=130,
             ),
             node("e0", "end", "nothing to heal", 460, 300, w=260),
             node("p1", "proc", "clearHeal()", 60, 320, w=240, h=56),
             node(
                 "d1",
                 "dec",
-                "!stalled || videoId == \"\" || audio.active ?",
+                "!stalled || id.isEmpty() ?",
                 55,
                 430,
                 w=420,
@@ -1225,10 +1227,11 @@ PAGES["web_PageEngine"] += [
                 "proc",
                 "if (id != healId) {\n"
                 "  healId = id; healTries = 0; healPositionMs = 0L\n"
-                "  healSince = now; healAt = now + HEAL_QUIET_MS\n"
+                "  healAt = now + HEAL_QUIET_MS\n"
                 "}\n"
-                "// a new video gets its own budget, and HEAL_QUIET_MS\n"
-                "// of grace before the first rung",
+                "healSince = 0L\n"
+                "// a new video gets its own budget, HEAL_QUIET_MS of grace,\n"
+                "// and a stall stops the healthy clock",
                 40,
                 610,
                 w=520,
@@ -1237,9 +1240,9 @@ PAGES["web_PageEngine"] += [
             node(
                 "p3",
                 "proc",
-                "if (now - healSince >= HEAL_HEALTHY_MS) healTries = 0\n"
-                "// a picture that has moved for 5 s healed itself:\n"
-                "// the budget starts again at rung one",
+                "// the healthy branch above is the only place healTries\n"
+                "// resets: 5 s of real movement (position advanced) means\n"
+                "// the picture healed itself and the budget starts over",
                 40,
                 790,
                 w=520,
@@ -3361,11 +3364,13 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "open      openVideo(String(arg || ''))    -> 'spa' | 'load' | 'none'\n"
                 "comments  comments(String(arg || 'open'))\n"
                 "navigate  location.href = withAccount(String(arg));  back / forward / reload\n"
+                "filter    location.href = withAccount(String(arg))  -> true\n"
+                "          // native search-filter choice: YouTube's own filtered URL\n"
                 "default   -> null",
                 40,
                 470,
                 w=660,
-                h=840,
+                h=880,
             ),
             node("e", "end", "the host gets the page's answer", 40, 1350, w=400),
             node(
@@ -3615,6 +3620,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             node(
                 "p6",
                 "proc",
+                "reportFilters()   // results page: lift ytInitialData filters -> post('filters')\n"
                 "post({ type: 'state', kind, videoId, title, channel, owner, likes,\n"
                 "       time, duration, paused, buffering, ad, speed, captions,\n"
                 "       vw, vh, stalled })\n"
@@ -3625,7 +3631,7 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 40,
                 1120,
                 w=580,
-                h=130,
+                h=140,
             ),
             node("d5", "dec", "kind ?", 55, 1280, w=240, h=110),
             node(
@@ -4732,6 +4738,110 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
             edge("p6", "e2"),
             edge("d3", "p7", "NO"),
             edge("p7", "e2"),
+        ],
+    ),
+]
+
+PAGES["web_PageEngine"] += [
+    page(
+        "search filters — the page lifts YouTube's hidden sub-menu",
+        meta="page.js reportFilters/searchFiltersModel + WebEngine.parseFilters/_filters — drawn natively because GeckoView refuses <select>",
+        h=1150,
+        nodes=[
+            node("s", "start", "report() -> reportFilters()   // every 1 s tick", 40, 40, w=460),
+            node("d1", "dec", "pathname starts with /results ?", 55, 160, w=340, h=116),
+            node(
+                "p0",
+                "proc",
+                "post({ type: 'filters', title: '', groups: [] })\n"
+                "lastFiltersSig = ''\n"
+                "// left the results page: the host clears its model",
+                500,
+                170,
+                w=420,
+                h=90,
+            ),
+            node("e0", "end", "no filters to report", 500, 320, w=240),
+            node(
+                "p1",
+                "proc",
+                "key = pathname + search\n"
+                "if (key === lastFiltersKey && ytInitialData === lastFiltersSource) return\n"
+                "model = searchFiltersModel()\n"
+                "// ytInitialData.contents...subMenu.searchSubMenuRenderer\n"
+                "// groups[].searchFilterGroupRenderer -> filters[].searchFilterRenderer",
+                40,
+                360,
+                w=560,
+                h=140,
+            ),
+            node("d2", "dec", "model found ?", 55, 550, w=260, h=110),
+            node("e1", "end", "data lags the URL — try next tick", 40, 700, w=340),
+            node(
+                "p2",
+                "proc",
+                "each option: label, selected (status == FILTER_STATUS_SELECTED),\n"
+                "url = navigationEndpoint.commandMetadata.webCommandMetadata.url\n"
+                "// e.g. /results?search_query=cats&sp=EgIQAg%253D%253D",
+                40,
+                780,
+                w=560,
+                h=110,
+            ),
+            node(
+                "p3",
+                "proc",
+                "sig = JSON.stringify(model)\n"
+                "if (sig === lastFiltersSig) return\n"
+                "lastFiltersSig = sig\n"
+                "post({ type: 'filters', title, groups })",
+                40,
+                930,
+                w=560,
+                h=110,
+            ),
+            node("e2", "end", "host draws SearchFilterSheet", 40,
+                 1070, w=320),
+            node(
+                "g1",
+                "group",
+                "WebEngine.kt\n"
+                "handle(): \"filters\" -> _filters.value = parseFilters(o)\n"
+                "onLocationChange(): searchQueryOf(url) == null -> _filters.value = null\n"
+                "cmdText(\"filter\", url) -> page case 'filter' ->\n"
+                "  location.href = withAccount(url)",
+                700,
+                360,
+                w=500,
+                h=190,
+            ),
+            node(
+                "n1",
+                "note",
+                "YouTube's real filter controls are <select> rows inside a\n"
+                "hidden mobile sub-menu, and GeckoView has no PromptDelegate\n"
+                "to open a native dropdown, so they cannot be touched. The\n"
+                "same model is read from ytInitialData and drawn natively in\n"
+                "BrowseChrome's SearchFilterSheet; picking a chip navigates\n"
+                "to YouTube's own filtered URL with the account preserved.",
+                700,
+                600,
+                w=480,
+                h=190,
+            ),
+        ],
+        edges=[
+            edge("s", "d1"),
+            edge("d1", "p0", "NO"),
+            edge("p0", "e0"),
+            edge("d1", "p1", "YES"),
+            edge("p1", "d2"),
+            edge("d2", "e1", "NO"),
+            edge("d2", "p2", "YES"),
+            edge("p2", "p3"),
+            edge("p3", "e2"),
+            edge("s", "g1", "", dashed=True),
+            edge("s", "n1", "", dashed=True),
         ],
     ),
 ]
