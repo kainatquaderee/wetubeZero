@@ -98,6 +98,9 @@ nav.links a.gh:hover { border-color: #3a3a46; background: var(--elevated); }
 
 .hero h1 { margin: 22px 0 0; max-width: 17ch; }
 .hero h1 em { font-style: normal; color: var(--accent); }
+.builder { margin-top: 10px; font-size: 0.9rem; }
+.builder a { color: var(--text); font-weight: 600; }
+.builder a:hover { color: var(--accent); }
 .lede { margin-top: 18px; font-size: 1.075rem; max-width: 60ch; }
 .lede strong { color: var(--text); font-weight: 560; }
 
