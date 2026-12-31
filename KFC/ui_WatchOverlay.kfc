@@ -120,4 +120,23 @@
       </root>
     </mxGraphModel>
   </diagram>
+  <diagram id="da02634b5" name="Up next — full-width cards">
+    <mxGraphModel dx="1200" dy="800" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="900" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="s" value="UpNext(items, onOpen)" style="ellipse;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="40" width="280" height="50" as="geometry" /></mxCell>
+        <mxCell id="p1" value="LazyColumn on Canvas background&amp;lt;br&amp;gt;header: &#x27;Up next&#x27; (titleMedium)&amp;lt;br&amp;gt;key = videoId" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="150" width="420" height="90" as="geometry" /></mxCell>
+        <mxCell id="p2" value="per card, clickable -&gt; onOpen(videoId):&amp;lt;br&amp;gt;  Box fillMaxWidth aspectRatio 16:9, Raised&amp;lt;br&amp;gt;  Thumb(hq720, hqdefault fallback)&amp;lt;br&amp;gt;  duration pill bottom-end (Scrim)" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="290" width="500" height="120" as="geometry" /></mxCell>
+        <mxCell id="p3" value="under the picture, padding 16dp:&amp;lt;br&amp;gt;  title   titleMedium, max 2 lines&amp;lt;br&amp;gt;  channel · meta  bodyMedium, Muted, max 2 lines" style="rounded=1;arcSize=15;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;" vertex="1" parent="1"><mxGeometry x="40" y="460" width="500" height="100" as="geometry" /></mxCell>
+        <mxCell id="e" value="a big thumbnail with title and byline below" style="ellipse;whiteSpace=wrap;html=1;fillColor=#f8cecc;strokeColor=#b85450;fontStyle=1" vertex="1" parent="1"><mxGeometry x="40" y="610" width="460" height="50" as="geometry" /></mxCell>
+        <mxCell id="n1" value="Matches the original YouTube phone layout: the&amp;lt;br&amp;gt;picture is full-width and the text sits beneath it.&amp;lt;br&amp;gt;The page&#x27;s own rail is hidden in WATCH; these cards&amp;lt;br&amp;gt;are the native replacement." style="shape=note;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#999999;align=left;spacingLeft=8;" vertex="1" parent="1"><mxGeometry x="640" y="290" width="380" height="150" as="geometry" /></mxCell>
+        <mxCell id="e0" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="s" target="p1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e1" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p1" target="p2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p2" target="p3"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;endArrow=classic;endFill=1;" edge="1" parent="1" source="p3" target="e"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="meta" value="ui/watch/WatchOverlay.kt — YouTube mobile&#x27;s vertical card shape, not compact thumbnail-left rows" style="text;html=1;align=left;verticalAlign=top;whiteSpace=wrap;fontSize=10;fontColor=#666666;" vertex="1" parent="1"><mxGeometry x="40" y="-14" width="900" height="40" as="geometry" /></mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
 </mxfile>

@@ -1088,6 +1088,67 @@ PAGES["ui_WatchOverlay"] += [
             edge("p4", "e"),
         ],
     ),
+    page(
+        "Up next — full-width cards",
+        meta="ui/watch/WatchOverlay.kt — YouTube mobile's vertical card shape, not compact thumbnail-left rows",
+        h=900,
+        nodes=[
+            node("s", "start", "UpNext(items, onOpen)", 40, 40, w=280),
+            node(
+                "p1",
+                "proc",
+                "LazyColumn on Canvas background\n"
+                "header: 'Up next' (titleMedium)\n"
+                "key = videoId",
+                40,
+                150,
+                w=420,
+                h=90,
+            ),
+            node(
+                "p2",
+                "proc",
+                "per card, clickable -> onOpen(videoId):\n"
+                "  Box fillMaxWidth aspectRatio 16:9, Raised\n"
+                "  Thumb(hq720, hqdefault fallback)\n"
+                "  duration pill bottom-end (Scrim)",
+                40,
+                290,
+                w=500,
+                h=120,
+            ),
+            node(
+                "p3",
+                "proc",
+                "under the picture, padding 16dp:\n"
+                "  title   titleMedium, max 2 lines\n"
+                "  channel · meta  bodyMedium, Muted, max 2 lines",
+                40,
+                460,
+                w=500,
+                h=100,
+            ),
+            node("e", "end", "a big thumbnail with title and byline below", 40, 610, w=460),
+            node(
+                "n1",
+                "note",
+                "Matches the original YouTube phone layout: the\n"
+                "picture is full-width and the text sits beneath it.\n"
+                "The page's own rail is hidden in WATCH; these cards\n"
+                "are the native replacement.",
+                640,
+                290,
+                w=380,
+                h=150,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "p3"),
+            edge("p3", "e"),
+        ],
+    ),
 ]
 
 PAGES["ui_Screens"] = [

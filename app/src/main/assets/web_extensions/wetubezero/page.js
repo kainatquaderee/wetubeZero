@@ -1409,10 +1409,19 @@
       var head = e.querySelector('.media-item-headline, yt-formatted-string, h3, h2');
       var dur = e.querySelector('ytm-thumbnail-overlay-time-status-renderer');
       var bylines = e.querySelectorAll('.ytmBadgeAndBylineRendererItemByline, .yt-core-attributed-string');
+      var parts = [];
+      for (var b = 0; b < bylines.length; b++) {
+        var t = (bylines[b].textContent || '').trim();
+        if (t && parts.indexOf(t) < 0) parts.push(t);
+      }
+      // Channel first, then whatever YouTube prints beside it (views, age).
+      var channel = parts.shift() || '';
+      var meta = parts.join(' · ');
       out.push({
         id: id,
         title: ((head && head.textContent) || '').trim(),
-        channel: ((bylines[0] && bylines[0].textContent) || '').trim(),
+        channel: channel,
+        meta: meta,
         length: ((dur && dur.textContent) || '').trim(),
       });
     }

@@ -749,57 +749,73 @@ private fun UpNext(
         // Also opaque: this rail covers the rest of the window, and the page's
         // own copy of it is only hidden, not gone.
         modifier.fillMaxWidth().background(ZeroPalette.Canvas),
-        contentPadding = PaddingValues(bottom = 12.dp),
+        contentPadding = PaddingValues(bottom = 24.dp),
     ) {
         item {
             Text(
                 text = "Up next",
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 color = ZeroPalette.Text,
-                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 8.dp),
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 10.dp),
             )
         }
         items(items, key = { it.videoId }) { item ->
-            Row(
+            // Full-width cards, the shape YouTube's own watch page uses: the
+            // picture first, then title and channel · views · age underneath.
+            Column(
                 Modifier
                     .fillMaxWidth()
                     .clickable { onOpen(item.videoId) }
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(bottom = 14.dp),
             ) {
-                Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp))) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .background(ZeroPalette.Raised),
+                ) {
                     Thumb(item.thumbUrl, Modifier.fillMaxSize())
                     if (item.length.isNotEmpty()) {
                         Text(
                             text = item.length,
-                            style = MaterialTheme.typography.labelSmall,
+                            style = MaterialTheme.typography.labelMedium,
                             color = Color.White,
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .padding(5.dp)
+                                .padding(10.dp)
                                 .clip(RoundedCornerShape(4.dp))
                                 .background(ZeroPalette.Scrim)
-                                .padding(horizontal = 4.dp, vertical = 1.dp),
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
                         )
                     }
                 }
-                Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = ZeroPalette.Text,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    if (item.channel.isNotEmpty()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 12.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Column(Modifier.weight(1f)) {
                         Text(
-                            text = item.channel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ZeroPalette.Muted,
-                            maxLines = 1,
+                            text = item.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = ZeroPalette.Text,
+                            maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp),
                         )
+                        val sub = listOf(item.channel, item.meta)
+                            .filter { it.isNotBlank() }
+                            .joinToString(" · ")
+                        if (sub.isNotEmpty()) {
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ZeroPalette.Muted,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                     }
                 }
             }

@@ -3190,8 +3190,9 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "  a[href*=/watch?v=] -> the v parameter\n"
                 "  skip the video already playing\n"
                 "  title   = .media-item-headline / yt-formatted-string / h3 / h2\n"
-                "  channel = the first .ytmBadgeAndBylineRendererItemByline\n"
-                "            or .yt-core-attributed-string\n"
+                "  bylines = .ytmBadgeAndBylineRendererItemByline\n"
+                "            or .yt-core-attributed-string, deduped\n"
+                "  channel = first byline; meta = the rest joined with ' · '\n"
                 "  length  = ytm-thumbnail-overlay-time-status-renderer",
                 40,
                 480,
@@ -3206,7 +3207,9 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "Fixed sub-element queries rather than innerText: WATCH hides the\n"
                 "rail, and a node that is not being rendered has no line breaks\n"
                 "left in its text. Every field is optional — a card with a title\n"
-                "and an id is still useful.",
+                "and an id is still useful. Thumbnails come from hq720.jpg (with\n"
+                "an hqdefault.jpg fallback in Thumbs) because the rail draws\n"
+                "full-width cards, not small rows.",
                 720,
                 150,
                 w=460,

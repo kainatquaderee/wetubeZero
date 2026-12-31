@@ -152,17 +152,24 @@ object Thumbs {
     }
 
     private fun fromNetwork(url: String): ImageBitmap? {
-        val bytes = try {
-            client.newCall(Request.Builder().url(url).build()).execute().use { response ->
-                if (!response.isSuccessful) null else response.body?.bytes()
-            }
-        } catch (_: Exception) {
-            null
+        var bytes = fetchBytes(url)
+        // Older uploads have no hq720 still; the 4:3 hqdefault is cropped to
+        // 16:9 by the card, so it still fills the frame.
+        if (bytes == null && url.endsWith("/hq720.jpg")) {
+            bytes = fetchBytes(url.removeSuffix("/hq720.jpg") + "/hqdefault.jpg")
         }
         if (bytes == null || bytes.isEmpty()) return null
         val image = decode(bytes) ?: return null
         store(url, bytes)
         return image
+    }
+
+    private fun fetchBytes(url: String): ByteArray? = try {
+        client.newCall(Request.Builder().url(url).build()).execute().use { response ->
+            if (!response.isSuccessful) null else response.body?.bytes()
+        }
+    } catch (_: Exception) {
+        null
     }
 
     private fun store(url: String, bytes: ByteArray) {

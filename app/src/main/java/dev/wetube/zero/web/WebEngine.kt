@@ -175,10 +175,15 @@ data class Related(
     val videoId: String = "",
     val title: String = "",
     val channel: String = "",
+    val meta: String = "",
     val length: String = "",
 ) {
-    /** Always resolvable: no scraping, no signed URL, no expiry. */
-    val thumbUrl: String get() = "https://i.ytimg.com/vi/$videoId/hqdefault.jpg"
+    /**
+     * Always resolvable: no scraping, no signed URL, no expiry. 720p because the
+     * rail draws full-width cards; [Thumbs] falls back to hqdefault when an old
+     * upload has no hq720 still.
+     */
+    val thumbUrl: String get() = "https://i.ytimg.com/vi/$videoId/hq720.jpg"
 }
 
 /**
@@ -1170,6 +1175,7 @@ class WebEngine(
                     videoId = id,
                     title = item.optString("title"),
                     channel = item.optString("channel"),
+                    meta = item.optString("meta"),
                     length = item.optString("length"),
                 ),
             )
