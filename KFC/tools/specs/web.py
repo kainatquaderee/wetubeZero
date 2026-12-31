@@ -2687,7 +2687,10 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "group",
                 "CSS — one sheet, one class per costume\n"
                 "  base            html/body/ytm-app background #0B0B0F, .wz-hidden\n"
-                "  html.wz-browse  YouTube's header, pivot bar and bottom nav hidden\n"
+                "  html.wz-browse  YouTube's header, pivot bar and bottom nav hidden;\n"
+                "                  community photo/text post rich sections dropped\n"
+                "                  (backstagePostThreadRenderer) except on a channel\n"
+                "                  page (html.wz-channel) where its Posts tab lives\n"
                 "  html.wz-shorts  the short gets the whole screen, chrome out of the way\n"
                 "  html.wz-comments  YouTube's own sheet lifted to inset:0, full screen\n"
                 "  html.wz-watch   #movie_player fixed at 100vw x 56.25vw; the page's own\n"

@@ -902,6 +902,18 @@
     'html.wz-browse ytm-bottom-navigation,html.wz-browse ytm-masthead,',
     'html.wz-browse .mobile-topbar-header{display:none !important}',
     'html.wz-browse body{padding-bottom:80px !important}',
+    /* BROWSE — community photo/text posts interleaved into the Home feed.
+       The mobile web response carries a backstagePostThreadRenderer rich
+       section (an image carousel or text post) that neither the YouTube app
+       nor the Chrome mobile web feed shows for the same account; it is not a
+       playable video and this shell has no post screen. Drop the whole section
+       in every browse surface except a channel's own Posts tab, where the user
+       went looking for them. */
+    'html.wz-browse:not(.wz-channel) ytm-rich-section-renderer:has(ytm-backstage-post-thread-renderer),',
+    'html.wz-browse:not(.wz-channel) ytm-rich-item-renderer:has(ytm-backstage-post-thread-renderer),',
+    'html.wz-browse:not(.wz-channel) ytm-backstage-post-thread-renderer,',
+    'html.wz-browse:not(.wz-channel) ytm-backstage-post-renderer',
+    '{display:none !important}',
 
     /* One advert we can do without. The Library screen opens on the page header
        for the signed-in channel, and beside "View channel" YouTube puts a "Get
