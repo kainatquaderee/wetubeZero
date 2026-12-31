@@ -3624,9 +3624,10 @@ PAGES["assets_web_extensions_wetubezero_page"] = [
                 "p6",
                 "proc",
                 "reportFilters()   // results page: lift ytInitialData filters -> post('filters')\n"
+                "vm = videoMeta()  // yt-video-subtitle-view-model -> views, age\n"
                 "post({ type: 'state', kind, videoId, title, channel, owner, likes,\n"
-                "       time, duration, paused, buffering, ad, speed, captions,\n"
-                "       vw, vh, stalled })\n"
+                "       views, age, time, duration, paused, buffering, ad, speed,\n"
+                "       captions, vw, vh, stalled })\n"
                 "// buffering = readyState < 3 && !paused\n"
                 "// ad = the player has class ad-showing or ad-interrupting\n"
                 "// vw/vh = the viewport, so the host can tell a portrait frame\n"

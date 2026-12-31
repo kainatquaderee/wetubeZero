@@ -83,6 +83,9 @@ data class PlayerState(
     val kind: String = "",
     val owner: Owner? = null,
     val likes: LikeState = LikeState(),
+    /** The watch page's byline, e.g. "251K views" and "12d ago". */
+    val views: String = "",
+    val age: String = "",
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val playing: Boolean = false,
@@ -1219,6 +1222,8 @@ class WebEngine(
             kind = o.optString("kind"),
             owner = parseOwner(o.optJSONObject("owner")),
             likes = parseLikes(o.optJSONObject("likes")),
+            views = o.optString("views"),
+            age = o.optString("age"),
             positionMs = (o.optDouble("time", 0.0) * 1000.0).toLong(),
             durationMs = (o.optDouble("duration", 0.0) * 1000.0).toLong(),
             playing = !o.optBoolean("paused", true),

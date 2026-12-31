@@ -1149,6 +1149,76 @@ PAGES["ui_WatchOverlay"] += [
             edge("p3", "e"),
         ],
     ),
+    page(
+        "WatchPanel — title and the views · age line",
+        meta="ui/watch/WatchOverlay.kt — YouTube's own watch page puts views and upload age right under the title",
+        h=780,
+        nodes=[
+            node("s", "start", "WatchPanel(title, player, dislikes, blocked, skips)", 40, 40, w=520),
+            node(
+                "p1",
+                "proc",
+                "title  player.title.ifBlank { '…' }\n"
+                "       titleMedium, max 2 lines",
+                40,
+                160,
+                w=480,
+                h=70,
+            ),
+            node(
+                "p2",
+                "proc",
+                "meta = buildList {\n"
+                "  player.views  player.age   // from videoMeta()\n"
+                "  showDislikes && dislikes > 0 -> '<n> dislikes'\n"
+                "  blocked > 0 -> '<n> blocked'\n"
+                "  skips > 0 -> '<n> skipped' }",
+                40,
+                290,
+                w=540,
+                h=120,
+            ),
+            node(
+                "d1",
+                "dec",
+                "meta.isNotEmpty() ?",
+                70,
+                470,
+                w=260,
+                h=116,
+            ),
+            node(
+                "p3",
+                "proc",
+                "Text(meta.joinToString('  ·  '))\n"
+                "labelMedium, Dim, max 1 line",
+                480,
+                460,
+                w=380,
+                h=80,
+            ),
+            node("e", "end", "then the channel row, actions and chips", 40, 640, w=440),
+            node(
+                "n1",
+                "note",
+                "Subscribers moved off this line: the channel row\n"
+                "directly beneath already prints them. Views and\n"
+                "age lead, matching the phone app's byline.",
+                720,
+                250,
+                w=380,
+                h=110,
+            ),
+        ],
+        edges=[
+            edge("s", "p1"),
+            edge("p1", "p2"),
+            edge("p2", "d1"),
+            edge("d1", "p3", "YES"),
+            edge("d1", "e", "NO"),
+            edge("p3", "e"),
+        ],
+    ),
 ]
 
 PAGES["ui_Screens"] = [

@@ -592,10 +592,12 @@ private fun WatchPanel(
             overflow = TextOverflow.Ellipsis,
         )
 
-        // One quiet line for everything that is not worth a button.
+        // One quiet line for everything that is not worth a button. Views and
+        // upload age lead, the way YouTube's own watch page puts them under the
+        // title; the channel's subscriber count already sits in the row below.
         val meta = buildList {
-            val subs = player.owner?.subscribers.orEmpty()
-            if (subs.isNotEmpty()) add("$subs subscribers")
+            if (player.views.isNotBlank()) add(player.views)
+            if (player.age.isNotBlank()) add(player.age)
             if (app.showDislikes && dislikes > 0L) add("${formatCount(dislikes)} dislikes")
             if (blocked > 0) add("$blocked blocked")
             if (skips > 0) add("$skips skipped")

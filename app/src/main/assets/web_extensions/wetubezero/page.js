@@ -1923,6 +1923,46 @@
     post({ type: 'shorts-stall', videoId: id });
   }
 
+  /**
+   * The watch page's own byline: views and upload age.
+   *
+   * New mobile markup renders `yt-video-subtitle-view-model` with one leaf span
+   * per piece (@handle, likes, views, age, hashtags, more). Views and age are
+   * matched by their labels, with a positional fallback for locales whose
+   * words we cannot enumerate. The native panel draws this under the title the
+   * way the phone app does; the DOM itself is hidden in WATCH.
+   */
+  function videoMeta() {
+    var host = document.querySelector('yt-video-subtitle-view-model');
+    if (!host) return { views: '', age: '' };
+    var spans = host.querySelectorAll('span.ytVideoSubtitleViewModelSubstring');
+    var views = '';
+    var age = '';
+    var rest = [];
+    for (var i = 0; i < spans.length; i++) {
+      var el = spans[i];
+      var t = (el.textContent || '').replace(/\s+/g, ' ').trim();
+      var a = (el.getAttribute('aria-label') || '').trim();
+      if (!t || t.charAt(0) === '@' || t.charAt(0) === '#' || /^more$/i.test(t)) continue;
+      if (/\blikes?\b/i.test(t) || /\blikes?\b/i.test(a)) continue;
+      var isAge = /\bago\b/i.test(a) || /\bago\b/i.test(t) ||
+        /(?:^|\s)\d+\s*(?:s|m|h|d|w|y|mo)\s+ago$/i.test(t);
+      var isViews = /\bviews?\b/i.test(a) || /\bviews?\b/i.test(t);
+      if (isAge && !age) age = t;
+      else if (isViews && !views) views = t;
+      else rest.push(t);
+    }
+    if (!views && !age && rest.length >= 2) {
+      views = rest[rest.length - 2];
+      age = rest[rest.length - 1];
+    } else if (!age && rest.length && !/^#/.test(rest[rest.length - 1])) {
+      age = rest[rest.length - 1];
+    } else if (!views && rest.length) {
+      views = rest[0];
+    }
+    return { views: views, age: age };
+  }
+
   function report() {
     var v = video();
     var id = currentVideoId();
@@ -1995,6 +2035,7 @@
       }
     }
     reportFilters();
+    var vm = videoMeta();
     post({
       type: 'state',
       kind: kind,
@@ -2003,6 +2044,8 @@
       channel: channel(),
       owner: owner(),
       likes: likeState(),
+      views: vm.views,
+      age: vm.age,
       time: v ? v.currentTime : 0,
       duration: v && isFinite(v.duration) ? v.duration : 0,
       paused: v ? v.paused : true,
